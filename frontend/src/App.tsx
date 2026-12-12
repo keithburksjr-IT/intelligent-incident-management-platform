@@ -1,10 +1,14 @@
 import { FormEvent, useState } from "react";
 
 type Evidence = { request_id: string; endpoint: string; status_code: number; observed_at: string };
-type AuditEvent = { id: number; decision: string; note: string; created_at: string };
+type Recommendation = { summary: string; runbook_excerpt: string };
+type AuditEvent = {
+  id: number; decision: string; note: string; created_at: string;
+  recommendation_id: string | null; recommendation_snapshot: Recommendation | null;
+};
 type Incident = {
-  id: string; title: string; status: string; created_at: string; evidence: Evidence[];
-  recommendation: { summary: string; runbook_excerpt: string }; audit_events: AuditEvent[];
+  id: string; title: string; status: string; version: number; created_at: string; evidence: Evidence[];
+  recommendation: Recommendation; recommendation_id: string | null; audit_events: AuditEvent[];
 };
 
 const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
@@ -18,8 +22,9 @@ export default function App() {
   const [access, setAccess] = useState<{ token: string; role: "viewer" | "analyst" | "approver" } | null>(null);
   const [checkingAccess, setCheckingAccess] = useState(false);
 
-  async function loadIncident(token: string) {
-    const response = await fetch(`${API_URL}/api/incidents/latest`, {
+  async function loadIncident(token: string, incidentId?: string) {
+    const path = incidentId ? `/api/v1/incidents/${incidentId}` : "/api/incidents/latest";
+    const response = await fetch(`${API_URL}${path}`, {
       headers: { Authorization: `Bearer ${token}` },
     });
     if (!response.ok) throw new Error(response.status === 404 ? "No incident found. Run the seed command." : "Could not load incident.");
@@ -50,19 +55,32 @@ export default function App() {
     }
   }
 
+  const currentDecision = incident?.recommendation_id
+    ? incident.audit_events.find(item => item.recommendation_id === incident.recommendation_id)
+    : undefined;
+  const pendingRecommendation = incident?.status === "AWAITING_APPROVAL"
+    && Boolean(incident.recommendation_id) && !currentDecision;
+
   async function submitReview(event: FormEvent, decision: "approved" | "rejected") {
     event.preventDefault();
-    if (!incident || access?.role !== "approver") return;
+    if (!incident || !pendingRecommendation || access?.role !== "approver") return;
     setSaving(true); setError("");
     try {
       const response = await fetch(`${API_URL}/api/incidents/${incident.id}/reviews`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${access.token}` },
-        body: JSON.stringify({ decision, note }),
+        body: JSON.stringify({
+          decision, note, recommendation_id: incident.recommendation_id, expected_version: incident.version,
+        }),
       });
+      if (response.status === 409) {
+        await loadIncident(access.token, incident.id);
+        setError("The recommendation or version changed. Review the refreshed incident before deciding.");
+        return;
+      }
       if (!response.ok) throw new Error("Could not save the review.");
       setNote("");
-      await loadIncident(access.token);
+      await loadIncident(access.token, incident.id);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not save the review.");
     } finally { setSaving(false); }
@@ -90,18 +108,28 @@ export default function App() {
       </dl>
     </section>
     <section>
-      <h2>Triage recommendation</h2><p className="recommendation">{incident.recommendation.summary}</p>
+      <h2>{incident.recommendation_id ? "Submitted recommendation" : "Triage guidance"}</h2><p className="recommendation">{incident.recommendation.summary}</p>
       <aside><strong>Runbook excerpt</strong><p>{incident.recommendation.runbook_excerpt}</p></aside>
     </section>
     <section>
       <h2>Reviewer decision</h2>
-      {access?.role === "approver" ? <form><label htmlFor="note">Note</label><textarea id="note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} placeholder="Add context for the audit trail" />
+      {currentDecision ? <p role="status">Approval recorded.</p>
+      : !pendingRecommendation ? <p className="muted">No recommendation pending review.</p>
+      : access?.role === "approver" ? <form><label htmlFor="note">Note</label><textarea id="note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} placeholder="Add context for the audit trail" />
         <div className="actions"><button disabled={saving} onClick={(e) => submitReview(e, "approved")}>Approve</button><button className="secondary" disabled={saving} onClick={(e) => submitReview(e, "rejected")}>Reject</button></div>
       </form> : <p className="muted">Only approvers can record a decision.</p>}
     </section>
     <section>
       <h2>Audit history</h2>
-      {incident.audit_events.length === 0 ? <p className="muted">No reviewer decision yet.</p> : <ul className="audit">{incident.audit_events.map((item) => <li key={item.id}><div><strong className={`decision ${item.decision}`}>{item.decision}</strong><time>{new Date(item.created_at).toLocaleString()}</time></div><p>{item.note || "No note provided."}</p></li>)}</ul>}
+      {incident.audit_events.length === 0 ? <p className="muted">No reviewer decision yet.</p> : <ul className="audit">{incident.audit_events.map((item) => <li key={item.id}>
+        <div><strong className={`decision ${item.decision}`}>{item.decision}</strong><time>{new Date(item.created_at).toLocaleString()}</time></div>
+        <p>{item.note || "No note provided."}</p>
+        {item.recommendation_snapshot && <details>
+          <summary>Reviewed recommendation</summary>
+          <p>{item.recommendation_snapshot.summary}</p>
+          <p>{item.recommendation_snapshot.runbook_excerpt}</p>
+        </details>}
+      </li>)}</ul>}
     </section>
     </>}
   </main>;
