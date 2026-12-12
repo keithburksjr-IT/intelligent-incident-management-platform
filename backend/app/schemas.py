@@ -15,11 +15,14 @@ class IncidentCreate(BaseModel):
     observed_at: AwareDatetime
 
 
-class AssignIncident(BaseModel):
+class IncidentVersion(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    team: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
     expected_version: int = Field(ge=1, le=2_147_483_647, strict=True)
+
+
+class AssignIncident(IncidentVersion):
+    team: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 
 
 class LifecycleEventOut(BaseModel):

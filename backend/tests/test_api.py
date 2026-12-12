@@ -55,6 +55,10 @@ def test_create_list_and_retrieve_incident(monkeypatch):
             assert client.get(f"{path}/{uuid4()}", headers=viewer).status_code == 404
 
             assign_path = f"{detail}/assign"
+            investigate_path = f"{detail}/investigate"
+            skipped = client.post(investigate_path, json={"expected_version": 1}, headers=analyst)
+            assert skipped.status_code == 409
+            assert skipped.json()["detail"] == "Only ASSIGNED incidents can enter investigation"
             candidate = {"team": "Checkout Support", "expected_version": 1}
             assert client.post(assign_path, json=candidate).status_code == 401
             for headers in (viewer, approver):
@@ -89,6 +93,39 @@ def test_create_list_and_retrieve_incident(monkeypatch):
             assert repeated.status_code == 409
             assert repeated.json()["detail"] == "Only NEW incidents can be assigned"
             assert client.get(detail, headers=viewer).json() == assigned
+
+            expected = {"expected_version": assigned["version"]}
+            assert client.post(investigate_path, json=expected).status_code == 401
+            for headers in (viewer, approver):
+                assert client.post(investigate_path, json=expected, headers=headers).status_code == 403
+            assert client.post(investigate_path, json={}, headers=analyst).status_code == 422
+            stale = client.post(investigate_path, json={"expected_version": 1}, headers=analyst)
+            assert stale.status_code == 409
+            assert stale.json()["detail"] == "Incident version is stale"
+            assert client.get(detail, headers=viewer).json() == assigned
+
+            started = client.post(investigate_path, json=expected, headers=analyst)
+            assert started.status_code == 200
+            investigating = started.json()
+            assert investigating["status"] == "INVESTIGATING"
+            assert investigating["version"] == 3
+            assert investigating["assigned_team"] == assigned["assigned_team"]
+            assert investigating["evidence"] == assigned["evidence"]
+            assert investigating["audit_events"] == assigned["audit_events"]
+            assignment_event, investigation_event = investigating["lifecycle_events"]
+            assert assignment_event == event
+            assert investigation_event["created_at"]
+            assert investigation_event == {
+                "from_status": "ASSIGNED",
+                "to_status": "INVESTIGATING",
+                "assigned_team": assigned["assigned_team"],
+                "actor": "local-analyst",
+                "created_at": investigation_event["created_at"],
+            }
+            repeated = client.post(investigate_path, json={"expected_version": 3}, headers=analyst)
+            assert repeated.status_code == 409
+            assert repeated.json()["detail"] == "Only ASSIGNED incidents can enter investigation"
+            assert client.get(detail, headers=viewer).json() == investigating
         finally:
             with SessionLocal() as db:
                 db.delete(db.get(Incident, incident_id))

@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session, selectinload
 from .auth import LocalRole, local_role, require_analyst, require_approver
 from .database import get_db
 from .models import AuditEvent, Evidence, Incident, LifecycleEvent
-from .schemas import AssignIncident, AuditEventOut, IncidentCreate, IncidentOut, RecommendationOut, ReviewIn
+from .schemas import AssignIncident, AuditEventOut, IncidentCreate, IncidentOut, IncidentVersion, RecommendationOut, ReviewIn
 
 RECOMMENDATION = RecommendationOut(
     summary="Inspect the failing endpoint logs using the request ID, then reproduce the request in a safe environment.",
@@ -120,6 +120,47 @@ def latest_incident(db: Session = Depends(get_db)) -> IncidentOut:
     return serialize(incident)
 
 
+def transition_incident(
+    db: Session,
+    incident_id: UUID,
+    expected_version: int,
+    *,
+    from_status: str,
+    to_status: str,
+    invalid_state_detail: str,
+    team: str | None = None,
+) -> IncidentOut:
+    # Matching the state and version in the UPDATE lets only one concurrent request win.
+    statement = update(Incident).where(
+        Incident.id == incident_id,
+        Incident.status == from_status,
+        Incident.version == expected_version,
+    ).values(status=to_status, version=Incident.version + 1)
+    if team is not None:
+        statement = statement.values(assigned_team=team)
+    updated = db.execute(
+        statement.returning(Incident.id, Incident.assigned_team)
+    ).one_or_none()
+    if updated is None:
+        incident = db.get(Incident, incident_id)
+        if incident is None:
+            raise HTTPException(status_code=404, detail="Incident not found")
+        if incident.version != expected_version:
+            raise HTTPException(status_code=409, detail="Incident version is stale")
+        raise HTTPException(status_code=409, detail=invalid_state_detail)
+
+    db.add(LifecycleEvent(
+        incident_id=updated.id,
+        from_status=from_status,
+        to_status=to_status,
+        assigned_team=updated.assigned_team,
+        actor="local-analyst",
+    ))
+    incident = db.scalars(incident_query().where(Incident.id == updated.id)).one()
+    db.commit()
+    return serialize(incident)
+
+
 @app.post(
     "/api/v1/incidents/{incident_id}/assign",
     response_model=IncidentOut,
@@ -128,35 +169,29 @@ def latest_incident(db: Session = Depends(get_db)) -> IncidentOut:
 def assign_incident(
     incident_id: UUID, assignment: AssignIncident, db: Session = Depends(get_db),
 ) -> IncidentOut:
-    # Matching the state and version in the UPDATE lets only one concurrent request win.
-    updated_id = db.scalar(
-        update(Incident)
-        .where(
-            Incident.id == incident_id,
-            Incident.status == "NEW",
-            Incident.version == assignment.expected_version,
-        )
-        .values(status="ASSIGNED", assigned_team=assignment.team, version=Incident.version + 1)
-        .returning(Incident.id)
-    )
-    if updated_id is None:
-        incident = db.get(Incident, incident_id)
-        if incident is None:
-            raise HTTPException(status_code=404, detail="Incident not found")
-        if incident.version != assignment.expected_version:
-            raise HTTPException(status_code=409, detail="Incident version is stale")
-        raise HTTPException(status_code=409, detail="Only NEW incidents can be assigned")
-
-    db.add(LifecycleEvent(
-        incident_id=updated_id,
+    return transition_incident(
+        db, incident_id, assignment.expected_version,
         from_status="NEW",
         to_status="ASSIGNED",
-        assigned_team=assignment.team,
-        actor="local-analyst",
-    ))
-    incident = db.scalars(incident_query().where(Incident.id == updated_id)).one()
-    db.commit()
-    return serialize(incident)
+        invalid_state_detail="Only NEW incidents can be assigned",
+        team=assignment.team,
+    )
+
+
+@app.post(
+    "/api/v1/incidents/{incident_id}/investigate",
+    response_model=IncidentOut,
+    dependencies=[Depends(require_analyst)],
+)
+def start_investigation(
+    incident_id: UUID, payload: IncidentVersion, db: Session = Depends(get_db),
+) -> IncidentOut:
+    return transition_incident(
+        db, incident_id, payload.expected_version,
+        from_status="ASSIGNED",
+        to_status="INVESTIGATING",
+        invalid_state_detail="Only ASSIGNED incidents can enter investigation",
+    )
 
 
 @app.get("/api/local/me")

@@ -97,6 +97,11 @@ API docs are at <http://localhost:8000/docs>. To stop the database, run `docker 
   the incident response. A stale version or an incident outside `NEW` returns
   `409`. The response includes the new version, assigned team, and timestamped
   lifecycle event. The synthetic analyst credential is recorded as `local-analyst`.
+- `POST /api/v1/incidents/{id}/investigate` moves an `ASSIGNED` incident to
+  `INVESTIGATING`. Send an analyst token and `{"expected_version":2}` for an
+  incident at version 2. The transition preserves the assigned team and adds
+  a lifecycle event. A stale version or an incident outside `ASSIGNED` returns
+  `409`.
 
 Migration `0002` converts existing `open` incidents to `NEW` and keeps their
 evidence and review history. Run `alembic -c backend/alembic.ini upgrade head`
