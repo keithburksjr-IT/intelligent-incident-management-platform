@@ -42,18 +42,27 @@ class EvidenceOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class Recommendation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    summary: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+    runbook_excerpt: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
+
+
 class AuditEventOut(BaseModel):
     id: int
     event_type: str
     decision: str
     note: str
+    recommendation_id: UUID | None
+    recommendation_snapshot: Recommendation | None
+    actor: str | None
     created_at: datetime
     model_config = ConfigDict(from_attributes=True)
 
 
-class RecommendationOut(BaseModel):
-    summary: str
-    runbook_excerpt: str
+class SubmitRecommendation(IncidentVersion):
+    recommendation: Recommendation
 
 
 class IncidentOut(BaseModel):
@@ -64,11 +73,13 @@ class IncidentOut(BaseModel):
     version: int
     created_at: datetime
     evidence: list[EvidenceOut]
-    recommendation: RecommendationOut
+    recommendation: Recommendation
+    recommendation_id: UUID | None
     audit_events: list[AuditEventOut]
     lifecycle_events: list[LifecycleEventOut]
 
 
-class ReviewIn(BaseModel):
+class ReviewIn(IncidentVersion):
+    recommendation_id: UUID
     decision: Literal["approved", "rejected"]
     note: str = Field(default="", max_length=2000)

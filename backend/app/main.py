@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import Depends, FastAPI, HTTPException, Query, status
 from fastapi.middleware.cors import CORSMiddleware
@@ -10,9 +10,12 @@ from sqlalchemy.orm import Session, selectinload
 from .auth import LocalRole, local_role, require_analyst, require_approver
 from .database import get_db
 from .models import AuditEvent, Evidence, Incident, LifecycleEvent
-from .schemas import AssignIncident, AuditEventOut, IncidentCreate, IncidentOut, IncidentVersion, RecommendationOut, ReviewIn
+from .schemas import (
+    AssignIncident, AuditEventOut, IncidentCreate, IncidentOut, IncidentVersion,
+    Recommendation, ReviewIn, SubmitRecommendation,
+)
 
-RECOMMENDATION = RecommendationOut(
+DEMO_RECOMMENDATION = Recommendation(
     summary="Inspect the failing endpoint logs using the request ID, then reproduce the request in a safe environment.",
     runbook_excerpt=(
         "For an HTTP 500, correlate logs by request ID to isolate the exception and affected code path. "
@@ -60,7 +63,12 @@ def serialize(incident: Incident) -> IncidentOut:
             "version": incident.version,
             "created_at": incident.created_at,
             "evidence": incident.evidence,
-            "recommendation": RECOMMENDATION,
+            "recommendation": (
+                incident.submitted_recommendation
+                if incident.submitted_recommendation is not None
+                else DEMO_RECOMMENDATION
+            ),
+            "recommendation_id": incident.recommendation_id,
             "audit_events": incident.audit_events,
             "lifecycle_events": incident.lifecycle_events,
         }
@@ -129,6 +137,7 @@ def transition_incident(
     to_status: str,
     invalid_state_detail: str,
     team: str | None = None,
+    recommendation: Recommendation | None = None,
 ) -> IncidentOut:
     # Matching the state and version in the UPDATE lets only one concurrent request win.
     statement = update(Incident).where(
@@ -138,6 +147,11 @@ def transition_incident(
     ).values(status=to_status, version=Incident.version + 1)
     if team is not None:
         statement = statement.values(assigned_team=team)
+    if recommendation is not None:
+        statement = statement.values(
+            submitted_recommendation=recommendation.model_dump(),
+            recommendation_id=uuid4(),
+        )
     updated = db.execute(
         statement.returning(Incident.id, Incident.assigned_team)
     ).one_or_none()
@@ -194,6 +208,23 @@ def start_investigation(
     )
 
 
+@app.post(
+    "/api/v1/incidents/{incident_id}/submit-for-approval",
+    response_model=IncidentOut,
+    dependencies=[Depends(require_analyst)],
+)
+def submit_for_approval(
+    incident_id: UUID, payload: SubmitRecommendation, db: Session = Depends(get_db),
+) -> IncidentOut:
+    return transition_incident(
+        db, incident_id, payload.expected_version,
+        from_status="INVESTIGATING",
+        to_status="AWAITING_APPROVAL",
+        invalid_state_detail="Only INVESTIGATING incidents can be submitted for approval",
+        recommendation=payload.recommendation,
+    )
+
+
 @app.get("/api/local/me")
 def get_local_role(role: LocalRole = Depends(local_role)) -> dict[str, LocalRole]:
     return {"role": role}
@@ -206,11 +237,42 @@ def get_local_role(role: LocalRole = Depends(local_role)) -> dict[str, LocalRole
     dependencies=[Depends(require_approver)],
 )
 def review_incident(incident_id: UUID, review: ReviewIn, db: Session = Depends(get_db)) -> AuditEvent:
-    incident = db.get(Incident, incident_id)
+    # The incident lock serializes decisions with competing decisions and lifecycle writes.
+    incident = db.scalar(select(Incident).where(Incident.id == incident_id).with_for_update())
     if not incident:
         raise HTTPException(status_code=404, detail="Incident not found")
-    event = AuditEvent(incident_id=incident.id, decision=review.decision, note=review.note.strip())
+    if incident.version != review.expected_version:
+        raise HTTPException(status_code=409, detail="Incident version is stale")
+    if (
+        incident.status != "AWAITING_APPROVAL"
+        or incident.recommendation_id != review.recommendation_id
+        or incident.submitted_recommendation is None
+    ):
+        raise HTTPException(status_code=409, detail="Recommendation is not pending for this incident")
+    if db.scalar(select(AuditEvent.id).where(AuditEvent.recommendation_id == review.recommendation_id)) is not None:
+        raise HTTPException(status_code=409, detail="Recommendation already has a decision")
+
+    event = AuditEvent(
+        incident_id=incident.id,
+        decision=review.decision,
+        note=review.note.strip(),
+        recommendation_id=incident.recommendation_id,
+        recommendation_snapshot=incident.submitted_recommendation,
+        actor="local-approver",
+    )
     db.add(event)
+    incident.version += 1
+    if review.decision == "rejected":
+        db.add(LifecycleEvent(
+            incident_id=incident.id,
+            from_status="AWAITING_APPROVAL",
+            to_status="INVESTIGATING",
+            assigned_team=incident.assigned_team,
+            actor="local-approver",
+        ))
+        incident.status = "INVESTIGATING"
+        incident.recommendation_id = None
+        incident.submitted_recommendation = None
     db.commit()
     db.refresh(event)
     return event
