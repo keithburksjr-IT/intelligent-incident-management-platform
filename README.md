@@ -91,6 +91,16 @@ API docs are at <http://localhost:8000/docs>. To stop the database, run `docker 
 - `POST /api/v1/incidents` accepts `title`, `request_id`, `endpoint`, `status_code` (500–599), and a timezone-aware `observed_at`. It returns `201` or `409` if the request ID already exists.
 - `GET /api/v1/incidents?limit=20&offset=0` returns incidents newest first.
 - `GET /api/v1/incidents/{id}` returns one incident or `404`.
+- `POST /api/v1/incidents/{id}/assign` moves a `NEW` incident to `ASSIGNED`.
+  Send an analyst token and a body such as
+  `{"team":"Checkout Support","expected_version":1}`, using the version from
+  the incident response. A stale version or an incident outside `NEW` returns
+  `409`. The response includes the new version, assigned team, and timestamped
+  lifecycle event. The synthetic analyst credential is recorded as `local-analyst`.
+
+Migration `0002` converts existing `open` incidents to `NEW` and keeps their
+evidence and review history. Run `alembic -c backend/alembic.ini upgrade head`
+before starting the updated API.
 
 The review screen continues to show the newest incident, including one created through the API.
 

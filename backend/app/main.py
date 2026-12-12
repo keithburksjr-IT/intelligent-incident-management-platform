@@ -3,14 +3,14 @@ from uuid import UUID
 
 from fastapi import Depends, FastAPI, HTTPException, Query, status
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from .auth import LocalRole, local_role, require_analyst, require_approver
 from .database import get_db
-from .models import AuditEvent, Evidence, Incident
-from .schemas import AuditEventOut, IncidentCreate, IncidentOut, RecommendationOut, ReviewIn
+from .models import AuditEvent, Evidence, Incident, LifecycleEvent
+from .schemas import AssignIncident, AuditEventOut, IncidentCreate, IncidentOut, RecommendationOut, ReviewIn
 
 RECOMMENDATION = RecommendationOut(
     summary="Inspect the failing endpoint logs using the request ID, then reproduce the request in a safe environment.",
@@ -33,7 +33,11 @@ app.add_middleware(
 
 
 def incident_query():
-    return select(Incident).options(selectinload(Incident.evidence), selectinload(Incident.audit_events))
+    return select(Incident).options(
+        selectinload(Incident.evidence),
+        selectinload(Incident.audit_events),
+        selectinload(Incident.lifecycle_events),
+    )
 
 
 def load_incident(db: Session, incident_id: UUID | None = None) -> Incident | None:
@@ -52,10 +56,13 @@ def serialize(incident: Incident) -> IncidentOut:
             "id": incident.id,
             "title": incident.title,
             "status": incident.status,
+            "assigned_team": incident.assigned_team,
+            "version": incident.version,
             "created_at": incident.created_at,
             "evidence": incident.evidence,
             "recommendation": RECOMMENDATION,
             "audit_events": incident.audit_events,
+            "lifecycle_events": incident.lifecycle_events,
         }
     )
 
@@ -110,6 +117,45 @@ def latest_incident(db: Session = Depends(get_db)) -> IncidentOut:
     incident = load_incident(db)
     if not incident:
         raise HTTPException(status_code=404, detail="No incident found. Run the seed command first.")
+    return serialize(incident)
+
+
+@app.post(
+    "/api/v1/incidents/{incident_id}/assign",
+    response_model=IncidentOut,
+    dependencies=[Depends(require_analyst)],
+)
+def assign_incident(
+    incident_id: UUID, assignment: AssignIncident, db: Session = Depends(get_db),
+) -> IncidentOut:
+    # Matching the state and version in the UPDATE lets only one concurrent request win.
+    updated_id = db.scalar(
+        update(Incident)
+        .where(
+            Incident.id == incident_id,
+            Incident.status == "NEW",
+            Incident.version == assignment.expected_version,
+        )
+        .values(status="ASSIGNED", assigned_team=assignment.team, version=Incident.version + 1)
+        .returning(Incident.id)
+    )
+    if updated_id is None:
+        incident = db.get(Incident, incident_id)
+        if incident is None:
+            raise HTTPException(status_code=404, detail="Incident not found")
+        if incident.version != assignment.expected_version:
+            raise HTTPException(status_code=409, detail="Incident version is stale")
+        raise HTTPException(status_code=409, detail="Only NEW incidents can be assigned")
+
+    db.add(LifecycleEvent(
+        incident_id=updated_id,
+        from_status="NEW",
+        to_status="ASSIGNED",
+        assigned_team=assignment.team,
+        actor="local-analyst",
+    ))
+    incident = db.scalars(incident_query().where(Incident.id == updated_id)).one()
+    db.commit()
     return serialize(incident)
 
 

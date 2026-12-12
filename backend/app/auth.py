@@ -38,4 +38,4 @@ def require_approver(role: LocalRole = Depends(local_role)) -> None:
 
 def require_analyst(role: LocalRole = Depends(local_role)) -> None:
     if role != "analyst":
-        raise HTTPException(status_code=403, detail="Only analysts can create incidents")
+        raise HTTPException(status_code=403, detail="This operation requires the analyst role")

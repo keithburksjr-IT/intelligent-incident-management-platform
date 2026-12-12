@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from uuid import uuid4
 
@@ -35,7 +36,10 @@ def test_create_list_and_retrieve_incident(monkeypatch):
         created = response.json()
         incident_id = created["id"]
         try:
-            assert created["status"] == "open"
+            assert created["status"] == "NEW"
+            assert created["version"] == 1
+            assert created["assigned_team"] is None
+            assert created["lifecycle_events"] == []
             assert created["evidence"][0]["request_id"] == payload["request_id"]
             assert client.post(path, json=payload, headers=analyst).status_code == 409
             detail = f"{path}/{incident_id}"
@@ -49,6 +53,42 @@ def test_create_list_and_retrieve_incident(monkeypatch):
             next_page = client.get(path, params={"limit": 1, "offset": 1}, headers=viewer).json()
             assert created not in next_page
             assert client.get(f"{path}/{uuid4()}", headers=viewer).status_code == 404
+
+            assign_path = f"{detail}/assign"
+            candidate = {"team": "Checkout Support", "expected_version": 1}
+            assert client.post(assign_path, json=candidate).status_code == 401
+            for headers in (viewer, approver):
+                assert client.post(assign_path, json=candidate, headers=headers).status_code == 403
+            assert client.post(assign_path, json={**candidate, "team": " "}, headers=analyst).status_code == 422
+            assert client.post(assign_path, json={**candidate, "expected_version": 2}, headers=analyst).status_code == 409
+            assert client.post(f"{path}/{uuid4()}/assign", json=candidate, headers=analyst).status_code == 404
+            assert client.get(detail, headers=viewer).json() == created
+
+            with ThreadPoolExecutor(max_workers=2) as workers:
+                responses = list(workers.map(
+                    lambda team: client.post(assign_path, json={**candidate, "team": team}, headers=analyst),
+                    ("Checkout Support", "Platform Support"),
+                ))
+            assert sorted(response.status_code for response in responses) == [200, 409]
+            assigned = next(response.json() for response in responses if response.status_code == 200)
+            stale = next(response.json() for response in responses if response.status_code == 409)
+            assert stale["detail"] == "Incident version is stale"
+            assert assigned["status"] == "ASSIGNED"
+            assert assigned["version"] == 2
+            assert assigned["assigned_team"] in ("Checkout Support", "Platform Support")
+            assert assigned["evidence"] == created["evidence"]
+            assert assigned["audit_events"] == created["audit_events"]
+            assert len(assigned["lifecycle_events"]) == 1
+            event = assigned["lifecycle_events"][0]
+            assert event["from_status"] == "NEW"
+            assert event["to_status"] == "ASSIGNED"
+            assert event["assigned_team"] == assigned["assigned_team"]
+            assert event["actor"] == "local-analyst"
+            assert event["created_at"]
+            repeated = client.post(assign_path, json={**candidate, "expected_version": 2}, headers=analyst)
+            assert repeated.status_code == 409
+            assert repeated.json()["detail"] == "Only NEW incidents can be assigned"
+            assert client.get(detail, headers=viewer).json() == assigned
         finally:
             with SessionLocal() as db:
                 db.delete(db.get(Incident, incident_id))
@@ -99,7 +139,7 @@ def test_review_permissions_and_persistence(monkeypatch):
 
             reloaded = client.get("/api/incidents/latest", headers=viewer)
             assert reloaded.status_code == 200
-            assert reloaded.json()["status"] == "open"
+            assert reloaded.json()["status"] == "NEW"
             assert reloaded.json()["audit_events"] == [saved]
 
         with SessionLocal() as db:

@@ -15,6 +15,22 @@ class IncidentCreate(BaseModel):
     observed_at: AwareDatetime
 
 
+class AssignIncident(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    team: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+    expected_version: int = Field(ge=1, le=2_147_483_647, strict=True)
+
+
+class LifecycleEventOut(BaseModel):
+    from_status: str
+    to_status: str
+    assigned_team: str
+    actor: str
+    created_at: datetime
+    model_config = ConfigDict(from_attributes=True)
+
+
 class EvidenceOut(BaseModel):
     request_id: str
     endpoint: str
@@ -41,10 +57,13 @@ class IncidentOut(BaseModel):
     id: UUID
     title: str
     status: str
+    assigned_team: str | None
+    version: int
     created_at: datetime
     evidence: list[EvidenceOut]
     recommendation: RecommendationOut
     audit_events: list[AuditEventOut]
+    lifecycle_events: list[LifecycleEventOut]
 
 
 class ReviewIn(BaseModel):
