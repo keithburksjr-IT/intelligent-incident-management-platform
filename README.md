@@ -17,7 +17,7 @@ python -m app.seed ────────────────────�
 
 ## Local setup
 
-Prerequisites: Docker, Python 3.11+, and Node 16+.
+Prerequisites: Docker, Python 3.11+, and Node 24 (the version used in CI).
 
 ```bash
 cp .env.example .env
