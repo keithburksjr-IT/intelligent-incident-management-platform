@@ -137,8 +137,7 @@ summary and runbook excerpt with the audit event. Stale versions, mismatched
 recommendation IDs, and duplicate decisions return `409` without writing history.
 
 An approval increments the incident version and keeps the incident in
-`AWAITING_APPROVAL` with its approval recorded. Starting remediation is a
-separate transition. A rejection increments the version, returns the incident
+`AWAITING_APPROVAL` with its approval recorded. A rejection increments the version, returns the incident
 to `INVESTIGATING`, and clears the active recommendation. The audit snapshot
 preserves the rejected text. Resubmission generates a new recommendation ID.
 This is the local policy for the rejection path and the period between approval
@@ -147,6 +146,18 @@ and execution, which the specification does not define.
 Migration `0004` gives existing submitted recommendations an ID. Historical
 review rows remain visible with no recommendation binding. The synthetic
 approver credential is recorded as `local-approver`.
+
+`POST /api/v1/incidents/{id}/start-remediation` moves an incident from
+`AWAITING_APPROVAL` to `REMEDIATING`. Use the local approver token and send the
+current `expected_version` (read it again after approval) and `recommendation_id`.
+The incident must have an assigned team and a saved approval for that incident
+whose recommendation ID and snapshot match the current submission. The state,
+version, and lifecycle event are committed together. A stale, repeated, or
+ineligible request returns `409` without writing history.
+
+This local API only records the state change. Actual execution requires a
+separate executor identity and independent checks of approval expiry, exact
+action and target, and replay protection as defined in the specification.
 
 ## Verify
 

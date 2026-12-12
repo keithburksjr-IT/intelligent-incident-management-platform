@@ -263,6 +263,7 @@ def test_review_permissions_and_persistence(monkeypatch):
 
     path = f"/api/incidents/{incident_id}/reviews"
     detail = f"/api/v1/incidents/{incident_id}"
+    start_path = f"{detail}/start-remediation"
     viewer = {"Authorization": "Bearer test-viewer"}
     analyst = {"Authorization": "Bearer test-analyst"}
     approver = {"Authorization": "Bearer test-approver"}
@@ -285,6 +286,11 @@ def test_review_permissions_and_persistence(monkeypatch):
             )
             assert awaiting.status_code == 200
             before = awaiting.json()
+            no_approval = client.post(start_path, headers=approver, json={
+                "expected_version": before["version"], "recommendation_id": before["recommendation_id"],
+            })
+            assert no_approval.status_code == 409
+            assert no_approval.json()["detail"] == "An approval matching the current recommendation is required"
             assert client.patch(
                 detail, json={"title": "Edit while pending", "expected_version": before["version"]}, headers=analyst,
             ).status_code == 409
@@ -321,6 +327,10 @@ def test_review_permissions_and_persistence(monkeypatch):
             assert rejected["lifecycle_events"][:-1] == before["lifecycle_events"]
             assert rejected["lifecycle_events"][-1]["to_status"] == "INVESTIGATING"
             assert rejected["lifecycle_events"][-1]["actor"] == "local-approver"
+            assert client.post(start_path, headers=approver, json={
+                "expected_version": rejected["version"], "recommendation_id": saved["recommendation_id"],
+            }).status_code == 409
+            assert client.get(detail, headers=viewer).json() == rejected
 
             revised = {**recommendation, "summary": "Compare logs and health metrics."}
             resubmission = client.post(
@@ -358,6 +368,53 @@ def test_review_permissions_and_persistence(monkeypatch):
             assert duplicate.status_code == 409
             assert duplicate.json()["detail"] == "Recommendation already has a decision"
             assert client.get(detail, headers=viewer).json() == approved
+
+            start = {"expected_version": approved["version"], "recommendation_id": recorded["recommendation_id"]}
+            assert client.post(start_path, json=start).status_code == 401
+            for headers in (viewer, analyst):
+                assert client.post(start_path, json=start, headers=headers).status_code == 403
+            assert client.post(start_path, json={**start, "expected_version": 6}, headers=approver).status_code == 409
+            assert client.post(
+                start_path, json={**start, "recommendation_id": saved["recommendation_id"]}, headers=approver,
+            ).status_code == 409
+            assert client.get(detail, headers=viewer).json() == approved
+
+            # Simulate changed stored content with the same ID to exercise the snapshot guard.
+            with SessionLocal() as db:
+                db.get(Incident, incident_id).submitted_recommendation = {**revised, "summary": "Changed content"}
+                db.commit()
+            changed = client.get(detail, headers=viewer).json()
+            assert client.post(start_path, json=start, headers=approver).status_code == 409
+            assert client.get(detail, headers=viewer).json() == changed
+            with SessionLocal() as db:
+                db.get(Incident, incident_id).submitted_recommendation = revised
+                db.commit()
+
+            with ThreadPoolExecutor(max_workers=2) as workers:
+                responses = list(workers.map(
+                    lambda body: client.post(start_path, json=body, headers=approver),
+                    (start, start),
+                ))
+            assert sorted(response.status_code for response in responses) == [200, 409]
+            remediating = next(response.json() for response in responses if response.status_code == 200)
+            assert remediating["status"] == "REMEDIATING"
+            assert remediating["version"] == 8
+            assert remediating["audit_events"] == approved["audit_events"]
+            assert remediating["recommendation_id"] == approved["recommendation_id"]
+            assert remediating["recommendation"] == approved["recommendation"]
+            assert remediating["evidence"] == approved["evidence"]
+            assert remediating["lifecycle_events"][:-1] == approved["lifecycle_events"]
+            transition = remediating["lifecycle_events"][-1]
+            assert transition["created_at"]
+            assert transition == {
+                "from_status": "AWAITING_APPROVAL",
+                "to_status": "REMEDIATING",
+                "assigned_team": approved["assigned_team"],
+                "actor": "local-approver",
+                "created_at": transition["created_at"],
+            }
+            assert client.post(start_path, json={**start, "expected_version": 8}, headers=approver).status_code == 409
+            assert client.get(detail, headers=viewer).json() == remediating
 
         with SessionLocal() as db:
             assert {event.id for event in db.scalars(audit_query)} == {saved["id"], recorded["id"]}

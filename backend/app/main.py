@@ -12,7 +12,7 @@ from .database import get_db
 from .models import AuditEvent, Evidence, Incident, LifecycleEvent
 from .schemas import (
     AssignIncident, AuditEventOut, IncidentCreate, IncidentOut, IncidentVersion,
-    PatchIncident, Recommendation, ReplaceIncident, ReviewIn, SubmitRecommendation,
+    PatchIncident, Recommendation, RecommendationVersion, ReplaceIncident, ReviewIn, SubmitRecommendation,
 )
 
 DEMO_RECOMMENDATION = Recommendation(
@@ -287,6 +287,46 @@ def submit_for_approval(
         invalid_state_detail="Only INVESTIGATING incidents can be submitted for approval",
         recommendation=payload.recommendation,
     )
+
+
+@app.post(
+    "/api/v1/incidents/{incident_id}/start-remediation",
+    response_model=IncidentOut,
+    dependencies=[Depends(require_approver)],
+)
+def start_remediation(
+    incident_id: UUID, payload: RecommendationVersion, db: Session = Depends(get_db),
+) -> IncidentOut:
+    incident = lock_incident(db, incident_id, payload.expected_version)
+    if incident.status != "AWAITING_APPROVAL":
+        raise HTTPException(status_code=409, detail="Only AWAITING_APPROVAL incidents can enter remediation")
+    if (
+        not incident.assigned_team
+        or incident.recommendation_id != payload.recommendation_id
+        or incident.submitted_recommendation is None
+    ):
+        raise HTTPException(status_code=409, detail="Current submitted recommendation and assigned team are required")
+
+    approval = db.scalar(select(AuditEvent).where(
+        AuditEvent.incident_id == incident.id,
+        AuditEvent.recommendation_id == payload.recommendation_id,
+        AuditEvent.decision == "approved",
+        AuditEvent.actor == "local-approver",
+    ))
+    if approval is None or approval.recommendation_snapshot != incident.submitted_recommendation:
+        raise HTTPException(status_code=409, detail="An approval matching the current recommendation is required")
+
+    incident.status = "REMEDIATING"
+    incident.version += 1
+    db.add(LifecycleEvent(
+        incident_id=incident.id,
+        from_status="AWAITING_APPROVAL",
+        to_status="REMEDIATING",
+        assigned_team=incident.assigned_team,
+        actor="local-approver",
+    ))
+    db.commit()
+    return serialize(incident)
 
 
 @app.get("/api/local/me")
