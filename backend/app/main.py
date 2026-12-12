@@ -1,0 +1,135 @@
+from datetime import datetime, timezone
+from uuid import UUID
+
+from fastapi import Depends, FastAPI, HTTPException, Query, status
+from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, selectinload
+
+from .auth import LocalRole, local_role, require_analyst, require_approver
+from .database import get_db
+from .models import AuditEvent, Evidence, Incident
+from .schemas import AuditEventOut, IncidentCreate, IncidentOut, RecommendationOut, ReviewIn
+
+RECOMMENDATION = RecommendationOut(
+    summary="Inspect the failing endpoint logs using the request ID, then reproduce the request in a safe environment.",
+    runbook_excerpt=(
+        "For an HTTP 500, correlate logs by request ID to isolate the exception and affected code path. "
+        "Reproduce safely, correct the underlying fault, and verify the endpoint returns its expected response "
+        "without creating new 500 events."
+    ),
+)
+
+
+app = FastAPI(title="Incident Management API", version="0.1.0")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+def incident_query():
+    return select(Incident).options(selectinload(Incident.evidence), selectinload(Incident.audit_events))
+
+
+def load_incident(db: Session, incident_id: UUID | None = None) -> Incident | None:
+    query = incident_query()
+    if incident_id:
+        query = query.where(Incident.id == incident_id)
+    else:
+        query = query.order_by(Incident.created_at.desc(), Incident.id.desc()).limit(1)
+    return db.scalar(query)
+
+
+def serialize(incident: Incident) -> IncidentOut:
+    incident.audit_events.sort(key=lambda event: event.created_at, reverse=True)
+    return IncidentOut.model_validate(
+        {
+            "id": incident.id,
+            "title": incident.title,
+            "status": incident.status,
+            "created_at": incident.created_at,
+            "evidence": incident.evidence,
+            "recommendation": RECOMMENDATION,
+            "audit_events": incident.audit_events,
+        }
+    )
+
+
+@app.get("/health")
+def health() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+@app.post(
+    "/api/v1/incidents",
+    response_model=IncidentOut,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_analyst)],
+)
+def create_incident(payload: IncidentCreate, db: Session = Depends(get_db)) -> IncidentOut:
+    incident = Incident(title=payload.title, created_at=datetime.now(timezone.utc))
+    incident.evidence.append(
+        Evidence(**payload.model_dump(exclude={"title"}))
+    )
+    db.add(incident)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        if getattr(getattr(exc.orig, "diag", None), "constraint_name", None) == "ix_evidence_request_id":
+            raise HTTPException(status_code=409, detail="Request ID already exists") from exc
+        raise
+    return serialize(incident)
+
+
+@app.get("/api/v1/incidents", response_model=list[IncidentOut], dependencies=[Depends(local_role)])
+def list_incidents(
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+) -> list[IncidentOut]:
+    query = incident_query().order_by(Incident.created_at.desc(), Incident.id.desc())
+    return [serialize(incident) for incident in db.scalars(query.offset(offset).limit(limit))]
+
+
+@app.get("/api/v1/incidents/{incident_id}", response_model=IncidentOut, dependencies=[Depends(local_role)])
+def get_incident(incident_id: UUID, db: Session = Depends(get_db)) -> IncidentOut:
+    incident = load_incident(db, incident_id)
+    if incident is None:
+        raise HTTPException(status_code=404, detail="Incident not found")
+    return serialize(incident)
+
+
+@app.get("/api/incidents/latest", response_model=IncidentOut, dependencies=[Depends(local_role)])
+def latest_incident(db: Session = Depends(get_db)) -> IncidentOut:
+    incident = load_incident(db)
+    if not incident:
+        raise HTTPException(status_code=404, detail="No incident found. Run the seed command first.")
+    return serialize(incident)
+
+
+@app.get("/api/local/me")
+def get_local_role(role: LocalRole = Depends(local_role)) -> dict[str, LocalRole]:
+    return {"role": role}
+
+
+@app.post(
+    "/api/incidents/{incident_id}/reviews",
+    response_model=AuditEventOut,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_approver)],
+)
+def review_incident(incident_id: UUID, review: ReviewIn, db: Session = Depends(get_db)) -> AuditEvent:
+    incident = db.get(Incident, incident_id)
+    if not incident:
+        raise HTTPException(status_code=404, detail="Incident not found")
+    event = AuditEvent(incident_id=incident.id, decision=review.decision, note=review.note.strip())
+    db.add(event)
+    db.commit()
+    db.refresh(event)
+    return event

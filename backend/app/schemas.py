@@ -1,0 +1,52 @@
+from datetime import datetime
+from typing import Annotated, Literal
+from uuid import UUID
+
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
+
+
+class IncidentCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+    request_id: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+    endpoint: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
+    status_code: int = Field(ge=500, le=599, strict=True)
+    observed_at: AwareDatetime
+
+
+class EvidenceOut(BaseModel):
+    request_id: str
+    endpoint: str
+    status_code: int
+    observed_at: datetime
+    model_config = ConfigDict(from_attributes=True)
+
+
+class AuditEventOut(BaseModel):
+    id: int
+    event_type: str
+    decision: str
+    note: str
+    created_at: datetime
+    model_config = ConfigDict(from_attributes=True)
+
+
+class RecommendationOut(BaseModel):
+    summary: str
+    runbook_excerpt: str
+
+
+class IncidentOut(BaseModel):
+    id: UUID
+    title: str
+    status: str
+    created_at: datetime
+    evidence: list[EvidenceOut]
+    recommendation: RecommendationOut
+    audit_events: list[AuditEventOut]
+
+
+class ReviewIn(BaseModel):
+    decision: Literal["approved", "rejected"]
+    note: str = Field(default="", max_length=2000)

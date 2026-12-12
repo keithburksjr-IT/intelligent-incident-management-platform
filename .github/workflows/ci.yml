@@ -1,0 +1,65 @@
+name: CI
+
+"on":
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  api:
+    name: API tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      # Credentials belong to this disposable PostgreSQL service.
+      DATABASE_URL: postgresql+psycopg://incident_ci:incident_ci@127.0.0.1:5432/incidents_ci
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: incidents_ci
+          POSTGRES_USER: incident_ci
+          POSTGRES_PASSWORD: incident_ci
+        ports:
+          - "5432:5432"
+        options: >-
+          --health-cmd "pg_isready -U incident_ci -d incidents_ci"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      - name: Install API dependencies
+        run: python -m pip install -r backend/requirements.txt
+      - name: Apply database migrations
+        run: python -m alembic -c backend/alembic.ini upgrade head
+      - name: Run API integration tests
+        working-directory: backend
+        run: python -m pytest -q
+
+  frontend:
+    name: React build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Install frontend dependencies
+        run: npm ci
+      - name: Build React
+        run: npm run build
