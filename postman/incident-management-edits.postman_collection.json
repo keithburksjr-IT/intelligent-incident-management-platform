@@ -1,0 +1,107 @@
+{
+  "info": {
+    "name": "Incident Management Platform — Manual edits",
+    "description": "Select Incident Management — Local. Set edit_base_url if the edit API runs on another port. Copy id and version from an incident on that same server into the collection Variables. Refresh edit_version after every successful write. Use a NEW test incident to try DELETE.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "edit_base_url",
+      "value": "http://127.0.0.1:8002"
+    },
+    {
+      "key": "edit_incident_id",
+      "value": ""
+    },
+    {
+      "key": "edit_version",
+      "value": "1"
+    }
+  ],
+  "item": [
+    {
+      "name": "Replace title and description",
+      "request": {
+        "description": "Sends both editable fields. Use null to clear the description.",
+        "method": "PUT",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{analyst_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"expected_version\": {{edit_version}},\n  \"title\": \"Updated synthetic incident\",\n  \"description\": \"Full replacement of editable details.\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{edit_base_url}}/api/v1/incidents/{{edit_incident_id}}"
+      }
+    },
+    {
+      "name": "Edit description only",
+      "request": {
+        "description": "Changes only the supplied fields. Add title to the body if you also want to change it.",
+        "method": "PATCH",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{analyst_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"expected_version\": {{edit_version}},\n  \"description\": \"Added a triage note to the incident description.\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{edit_base_url}}/api/v1/incidents/{{edit_incident_id}}"
+      }
+    },
+    {
+      "name": "Archive a NEW incident",
+      "request": {
+        "description": "Returns 204, then GET returns 404. The underlying record and evidence are retained for audit purposes.",
+        "method": "DELETE",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{analyst_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{edit_base_url}}/api/v1/incidents/{{edit_incident_id}}?expected_version={{edit_version}}"
+      }
+    }
+  ]
+}

@@ -182,6 +182,65 @@ def test_create_list_and_retrieve_incident(monkeypatch):
                 db.commit()
 
 
+def test_edit_and_archive_incident(monkeypatch):
+    for role in ("viewer", "analyst", "approver"):
+        monkeypatch.setattr(settings, f"local_{role}_token", f"test-{role}")
+    viewer = {"Authorization": "Bearer test-viewer"}
+    analyst = {"Authorization": "Bearer test-analyst"}
+    approver = {"Authorization": "Bearer test-approver"}
+    with TestClient(app) as client:
+        created = client.post("/api/v1/incidents", headers=analyst, json={
+            "title": "Synthetic title",
+            "description": "Initial context",
+            "request_id": f"req-test-{uuid4()}",
+            "endpoint": "POST /api/test",
+            "status_code": 500,
+            "observed_at": "2026-12-11T12:00:00Z",
+        })
+        assert created.status_code == 201
+        original = created.json()
+        incident_id = original["id"]
+        path = f"/api/v1/incidents/{incident_id}"
+        try:
+            replacement = {"title": "Updated title", "description": "Edited context", "expected_version": 1}
+            for method, kwargs in (
+                ("PUT", {"json": replacement}),
+                ("PATCH", {"json": {"title": "Changed", "expected_version": 1}}),
+                ("DELETE", {"params": {"expected_version": 1}}),
+            ):
+                assert client.request(method, path, **kwargs).status_code == 401
+                assert client.request(method, path, headers=viewer, **kwargs).status_code == 403
+                assert client.request(method, path, headers=approver, **kwargs).status_code == 403
+            assert client.put(path, json={"title": "Missing description", "expected_version": 1}, headers=analyst).status_code == 422
+            for body in ({"status": "ASSIGNED"}, {"title": None}, {}):
+                assert client.patch(path, json={**body, "expected_version": 1}, headers=analyst).status_code == 422
+            assert client.get(path, headers=viewer).json() == original
+
+            replaced = client.put(path, json=replacement, headers=analyst)
+            assert replaced.status_code == 200
+            assert replaced.json() == {**original, "title": "Updated title", "description": "Edited context", "version": 2}
+            assert client.delete(path, params={"expected_version": 1}, headers=analyst).status_code == 409
+            assert client.patch(path, json={"description": "Stale", "expected_version": 1}, headers=analyst).status_code == 409
+            patched = client.patch(path, json={"description": None, "expected_version": 2}, headers=analyst)
+            assert patched.status_code == 200
+            assert patched.json() == {**replaced.json(), "description": None, "version": 3}
+
+            removed = client.delete(path, params={"expected_version": 3}, headers=analyst)
+            assert removed.status_code == 204 and not removed.content
+            assert client.get(path, headers=viewer).status_code == 404
+            assert incident_id not in {item["id"] for item in client.get("/api/v1/incidents", headers=viewer).json()}
+            assert client.delete(path, params={"expected_version": 4}, headers=analyst).status_code == 404
+            assert client.post(f"{path}/assign", json={"team": "Checkout", "expected_version": 4}, headers=analyst).status_code == 404
+            with SessionLocal() as db:
+                archived = db.get(Incident, incident_id)
+                assert archived.archived_at and archived.version == 4
+                assert archived.evidence[0].request_id == original["evidence"][0]["request_id"]
+        finally:
+            with SessionLocal() as db:
+                db.delete(db.get(Incident, incident_id))
+                db.commit()
+
+
 def test_review_permissions_and_persistence(monkeypatch):
     monkeypatch.setattr(settings, "local_viewer_token", "test-viewer")
     monkeypatch.setattr(settings, "local_approver_token", "test-approver")
@@ -226,6 +285,10 @@ def test_review_permissions_and_persistence(monkeypatch):
             )
             assert awaiting.status_code == 200
             before = awaiting.json()
+            assert client.patch(
+                detail, json={"title": "Edit while pending", "expected_version": before["version"]}, headers=analyst,
+            ).status_code == 409
+            assert client.delete(detail, params={"expected_version": before["version"]}, headers=analyst).status_code == 409
             payload = {
                 "decision": "rejected", "note": "Evidence is insufficient.",
                 "recommendation_id": before["recommendation_id"], "expected_version": before["version"],

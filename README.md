@@ -94,6 +94,15 @@ API docs are at <http://localhost:8000/docs>. To stop the database, run `docker 
 - `POST /api/v1/incidents` accepts `title`, `request_id`, `endpoint`, `status_code` (500–599), and a timezone-aware `observed_at`. It returns `201` or `409` if the request ID already exists.
 - `GET /api/v1/incidents?limit=20&offset=0` returns incidents newest first.
 - `GET /api/v1/incidents/{id}` returns one incident or `404`.
+- `PUT /api/v1/incidents/{id}` replaces the editable title and description.
+  Send both fields and the current `expected_version` with an analyst token.
+  Use `"description": null` to clear the description.
+- `PATCH /api/v1/incidents/{id}` changes the supplied title or description.
+  It uses the same role and version checks. Both edit methods accept incidents
+  in `NEW`, `ASSIGNED`, or `INVESTIGATING`.
+- `DELETE /api/v1/incidents/{id}?expected_version=1` archives a `NEW` incident
+  with an analyst token. It returns `204`. The record and its evidence stay in
+  PostgreSQL, but incident reads and lifecycle writes no longer find it.
 - `POST /api/v1/incidents/{id}/assign` moves a `NEW` incident to `ASSIGNED`.
   Send an analyst token and a body such as
   `{"team":"Checkout Support","expected_version":1}`, using the version from
@@ -148,9 +157,46 @@ cd backend && ../.venv/bin/pytest -q && cd ..
 cd frontend && npm run build && cd ..
 ```
 
-The review integration test checks PostgreSQL after a denied viewer submission,
-then verifies that an approver's rejection is the sole audit event returned by a
-fresh GET.
+The review integration test checks PostgreSQL after denied submissions and
+verifies that a fresh GET returns each accepted decision with its exact
+recommendation snapshot.
+
+### Postman Desktop
+
+For manual entry, import the [manual API workbench](postman/incident-management-manual.postman_collection.json)
+and select the same local environment. Open **POST Create incident**, edit
+the JSON under **Body**, and click **Send**. Use **GET List incidents** or copy
+the response's `id` and `version` into the workbench collection variables
+`manual_incident_id` and `manual_version` to operate on that incident.
+Refresh `manual_version` after each update. Use the named lifecycle POST
+requests to assign, investigate, and submit for approval. Import
+[Manual edits](postman/incident-management-edits.postman_collection.json) to try
+PUT, PATCH, and DELETE on a synthetic incident. Copy its ID and current version
+into that collection's `edit_incident_id` and `edit_version` variables. Set
+`edit_base_url` to the server that holds that incident.
+
+For an automated check, run the smoke-test collection as follows.
+
+1. Start the local PostgreSQL and FastAPI services after applying migrations
+   through revision `0005`. Use an isolated test database if you want to keep
+   the synthetic incidents out of your demo history. The collection creates one
+   incident per run, so it works against an empty migrated database without seeding.
+2. In Postman Desktop, select **Import** and import the
+   [API collection](postman/incident-management.postman_collection.json) and
+   [local environment template](postman/local.postman_environment.json).
+3. Select **Incident Management — Local**. Set the local values of
+   `viewer_token`, `analyst_token`, and `approver_token` to the corresponding
+   tokens configured for FastAPI. Keep these values local and use `base_url`
+   to match the API address.
+4. Open **Incident Management Platform — API smoke tests** and select
+   **Run → Functional → Local**. Run the requests in order with one iteration.
+   The runner carries the synthetic incident ID, recommendation ID, and version
+   between requests.
+
+The collection checks authentication, the analyst lifecycle, viewer denial,
+stale and mismatched reviews, the saved recommendation snapshot, and duplicate
+review protection. Use the API integration suite for rejection and concurrent
+decision coverage.
 
 ## Workflow to explain
 

@@ -1,0 +1,656 @@
+{
+  "info": {
+    "name": "Incident Management Platform — API smoke tests",
+    "description": "Run this collection in order against the local recommendation-bound approval API. Each run creates one synthetic incident. The local environment supplies the API URL and role tokens.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Health",
+      "request": {
+        "method": "GET",
+        "auth": {
+          "type": "noauth"
+        },
+        "url": "{{base_url}}/health"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+              "if (pm.response.code === 200) {",
+              "  pm.test(\"API is up\", () => pm.expect(pm.response.json().status).to.equal(\"ok\"));",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Read without a token is denied",
+      "request": {
+        "method": "GET",
+        "auth": {
+          "type": "noauth"
+        },
+        "url": "{{base_url}}/api/v1/incidents"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Viewer cannot create an incident",
+      "request": {
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{viewer_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/incidents",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Postman smoke test HTTP 500\",\n  \"request_id\": \"{{request_id}}\",\n  \"endpoint\": \"POST /api/checkout\",\n  \"status_code\": 500,\n  \"observed_at\": \"{{observed_at}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.variables.set(\"request_id\", \"postman-\" + pm.variables.replaceIn(\"{{$guid}}\"));",
+              "pm.variables.set(\"observed_at\", new Date().toISOString());"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 403\", () => pm.response.to.have.status(403));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Analyst creates an incident",
+      "request": {
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{analyst_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/incidents",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Postman smoke test HTTP 500\",\n  \"request_id\": \"{{request_id}}\",\n  \"endpoint\": \"POST /api/checkout\",\n  \"status_code\": 500,\n  \"observed_at\": \"{{observed_at}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+              "if (pm.response.code === 201) {",
+              "  const incident = pm.response.json();",
+              "  pm.test(\"Incident is NEW at version 1\", () => {",
+              "    pm.expect(incident.status).to.equal(\"NEW\");",
+              "    pm.expect(incident.version).to.equal(1);",
+              "  });",
+              "  pm.test(\"Evidence matches the synthetic event\", () => pm.expect(incident.evidence[0].request_id).to.equal(pm.variables.get(\"request_id\")));",
+              "  pm.variables.set(\"incident_id\", incident.id);",
+              "  pm.variables.set(\"version\", incident.version);",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Analyst assigns the incident",
+      "request": {
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{analyst_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/incidents/{{incident_id}}/assign",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"expected_version\": {{version}},\n  \"team\": \"Checkout Support\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+              "if (pm.response.code === 200) {",
+              "  const incident = pm.response.json();",
+              "  pm.test(\"Incident is ASSIGNED at version 2\", () => {",
+              "    pm.expect(incident.status).to.equal(\"ASSIGNED\");",
+              "    pm.expect(incident.version).to.equal(2);",
+              "  });",
+              "  pm.test(\"Assignment is recorded\", () => pm.expect(incident.assigned_team).to.equal(\"Checkout Support\"));",
+              "  pm.variables.set(\"version\", incident.version);",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Analyst starts investigation",
+      "request": {
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{analyst_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/incidents/{{incident_id}}/investigate",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"expected_version\": {{version}}\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+              "if (pm.response.code === 200) {",
+              "  const incident = pm.response.json();",
+              "  pm.test(\"Incident is INVESTIGATING at version 3\", () => {",
+              "    pm.expect(incident.status).to.equal(\"INVESTIGATING\");",
+              "    pm.expect(incident.version).to.equal(3);",
+              "  });",
+              "  pm.variables.set(\"version\", incident.version);",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Analyst submits a recommendation",
+      "request": {
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{analyst_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/incidents/{{incident_id}}/submit-for-approval",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"expected_version\": {{version}},\n  \"recommendation\": {\n    \"summary\": \"Review the synthetic checkout logs.\",\n    \"runbook_excerpt\": \"Correlate the request ID and check the expected checkout response in a simulator.\"\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+              "if (pm.response.code === 200) {",
+              "  const incident = pm.response.json();",
+              "  pm.test(\"Incident is AWAITING_APPROVAL at version 4\", () => {",
+              "    pm.expect(incident.status).to.equal(\"AWAITING_APPROVAL\");",
+              "    pm.expect(incident.version).to.equal(4);",
+              "  });",
+              "  pm.test(\"Recommendation is identified\", () => pm.expect(incident.recommendation_id).to.be.a(\"string\").and.not.empty);",
+              "  pm.variables.set(\"recommendation_id\", incident.recommendation_id);",
+              "  pm.variables.set(\"before_denials\", JSON.stringify(incident));",
+              "  pm.variables.set(\"version\", incident.version);",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Viewer cannot decide",
+      "request": {
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{viewer_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/incidents/{{incident_id}}/reviews",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"decision\": \"approved\",\n  \"note\": \"Postman smoke test\",\n  \"expected_version\": {{version}},\n  \"recommendation_id\": \"{{recommendation_id}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 403\", () => pm.response.to.have.status(403));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Approver cannot use a stale version",
+      "request": {
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{approver_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/incidents/{{incident_id}}/reviews",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"decision\": \"approved\",\n  \"note\": \"Postman smoke test\",\n  \"expected_version\": 3,\n  \"recommendation_id\": \"{{recommendation_id}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 409\", () => pm.response.to.have.status(409));",
+              "if (pm.response.code === 409) {",
+              "  pm.test(\"The version was stale\", () => pm.expect(pm.response.json().detail).to.equal(\"Incident version is stale\"));",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Approver cannot decide on a different recommendation",
+      "request": {
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{approver_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/incidents/{{incident_id}}/reviews",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"decision\": \"approved\",\n  \"note\": \"Postman smoke test\",\n  \"expected_version\": {{version}},\n  \"recommendation_id\": \"{{$guid}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 409\", () => pm.response.to.have.status(409));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Denied requests leave the incident and history unchanged",
+      "request": {
+        "method": "GET",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{viewer_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/incidents/{{incident_id}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+              "if (pm.response.code === 200) {",
+              "  pm.test(\"Incident and histories are unchanged\", () => {",
+              "    pm.expect(pm.response.json()).to.deep.equal(JSON.parse(pm.variables.get(\"before_denials\")));",
+              "  });",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Approver approves the submitted recommendation",
+      "request": {
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{approver_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/incidents/{{incident_id}}/reviews",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"decision\": \"approved\",\n  \"note\": \"Postman smoke test\",\n  \"expected_version\": {{version}},\n  \"recommendation_id\": \"{{recommendation_id}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+              "if (pm.response.code === 201) {",
+              "  const audit = pm.response.json();",
+              "  pm.test(\"Decision binds to the submitted recommendation\", () => {",
+              "    pm.expect(audit.decision).to.equal(\"approved\");",
+              "    pm.expect(audit.recommendation_id).to.equal(pm.variables.get(\"recommendation_id\"));",
+              "    pm.expect(audit.recommendation_snapshot).to.deep.equal(JSON.parse(pm.variables.get(\"before_denials\")).recommendation);",
+              "    pm.expect(audit.actor).to.equal(\"local-approver\");",
+              "    pm.expect(audit.created_at).to.be.a(\"string\").and.not.empty;",
+              "  });",
+              "  pm.variables.set(\"recorded_decision\", JSON.stringify(audit));",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Viewer reads the persisted decision",
+      "request": {
+        "method": "GET",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{viewer_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/incidents/{{incident_id}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+              "if (pm.response.code === 200) {",
+              "  const incident = pm.response.json();",
+              "  pm.test(\"Incident is AWAITING_APPROVAL at version 5\", () => {",
+              "    pm.expect(incident.status).to.equal(\"AWAITING_APPROVAL\");",
+              "    pm.expect(incident.version).to.equal(5);",
+              "  });",
+              "  pm.test(\"Exactly one decision persisted and execution has not started\", () => {",
+              "    pm.expect(incident.audit_events).to.deep.equal([JSON.parse(pm.variables.get(\"recorded_decision\"))]);",
+              "    pm.expect(incident.lifecycle_events).to.deep.equal(JSON.parse(pm.variables.get(\"before_denials\")).lifecycle_events);",
+              "  });",
+              "  pm.variables.set(\"after_approval\", JSON.stringify(incident));",
+              "  pm.variables.set(\"version\", incident.version);",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Approver cannot decide twice even with the latest version",
+      "request": {
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{approver_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/incidents/{{incident_id}}/reviews",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"decision\": \"approved\",\n  \"note\": \"Postman smoke test\",\n  \"expected_version\": {{version}},\n  \"recommendation_id\": \"{{recommendation_id}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 409\", () => pm.response.to.have.status(409));",
+              "if (pm.response.code === 409) {",
+              "  pm.test(\"The recommendation was already decided\", () => pm.expect(pm.response.json().detail).to.equal(\"Recommendation already has a decision\"));",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Duplicate decision leaves history unchanged",
+      "request": {
+        "method": "GET",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{viewer_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/incidents/{{incident_id}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+              "if (pm.response.code === 200) {",
+              "  pm.test(\"Incident and histories are unchanged\", () => {",
+              "    pm.expect(pm.response.json()).to.deep.equal(JSON.parse(pm.variables.get(\"after_approval\")));",
+              "  });",
+              "}"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
