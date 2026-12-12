@@ -13,6 +13,8 @@ class Incident(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     title: Mapped[str] = mapped_column(String(200))
+    description = mapped_column(Text(), nullable=True)
+    archived_at = mapped_column(DateTime(timezone=True), nullable=True)
     status: Mapped[str] = mapped_column(String(30), default="NEW")
     assigned_team = mapped_column(String(100), nullable=True)
     submitted_recommendation = mapped_column(JSONB(none_as_null=True), nullable=True)

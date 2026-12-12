@@ -12,7 +12,7 @@ from .database import get_db
 from .models import AuditEvent, Evidence, Incident, LifecycleEvent
 from .schemas import (
     AssignIncident, AuditEventOut, IncidentCreate, IncidentOut, IncidentVersion,
-    Recommendation, ReviewIn, SubmitRecommendation,
+    PatchIncident, Recommendation, ReplaceIncident, ReviewIn, SubmitRecommendation,
 )
 
 DEMO_RECOMMENDATION = Recommendation(
@@ -35,8 +35,12 @@ app.add_middleware(
 )
 
 
+def active_incidents():
+    return select(Incident).where(Incident.archived_at.is_(None))
+
+
 def incident_query():
-    return select(Incident).options(
+    return active_incidents().options(
         selectinload(Incident.evidence),
         selectinload(Incident.audit_events),
         selectinload(Incident.lifecycle_events),
@@ -58,6 +62,7 @@ def serialize(incident: Incident) -> IncidentOut:
         {
             "id": incident.id,
             "title": incident.title,
+            "description": incident.description,
             "status": incident.status,
             "assigned_team": incident.assigned_team,
             "version": incident.version,
@@ -87,9 +92,11 @@ def health() -> dict[str, str]:
     dependencies=[Depends(require_analyst)],
 )
 def create_incident(payload: IncidentCreate, db: Session = Depends(get_db)) -> IncidentOut:
-    incident = Incident(title=payload.title, created_at=datetime.now(timezone.utc))
+    incident = Incident(
+        title=payload.title, description=payload.description, created_at=datetime.now(timezone.utc),
+    )
     incident.evidence.append(
-        Evidence(**payload.model_dump(exclude={"title"}))
+        Evidence(**payload.model_dump(exclude={"title", "description"}))
     )
     db.add(incident)
     try:
@@ -128,6 +135,62 @@ def latest_incident(db: Session = Depends(get_db)) -> IncidentOut:
     return serialize(incident)
 
 
+def lock_incident(db: Session, incident_id: UUID, expected_version: int) -> Incident:
+    incident = db.scalar(active_incidents().where(Incident.id == incident_id).with_for_update())
+    if incident is None:
+        raise HTTPException(status_code=404, detail="Incident not found")
+    if incident.version != expected_version:
+        raise HTTPException(status_code=409, detail="Incident version is stale")
+    return incident
+
+
+def edit_incident(
+    db: Session, incident_id: UUID, payload: ReplaceIncident | PatchIncident,
+) -> IncidentOut:
+    incident = lock_incident(db, incident_id, payload.expected_version)
+    if incident.status not in {"NEW", "ASSIGNED", "INVESTIGATING"}:
+        raise HTTPException(status_code=409, detail="Incident metadata is locked during approval")
+    if "title" in payload.model_fields_set:
+        incident.title = payload.title
+    if "description" in payload.model_fields_set:
+        incident.description = payload.description
+    incident.version += 1
+    db.commit()
+    return serialize(incident)
+
+
+@app.put("/api/v1/incidents/{incident_id}", response_model=IncidentOut, dependencies=[Depends(require_analyst)])
+def replace_incident(
+    incident_id: UUID, payload: ReplaceIncident, db: Session = Depends(get_db),
+) -> IncidentOut:
+    return edit_incident(db, incident_id, payload)
+
+
+@app.patch("/api/v1/incidents/{incident_id}", response_model=IncidentOut, dependencies=[Depends(require_analyst)])
+def patch_incident(
+    incident_id: UUID, payload: PatchIncident, db: Session = Depends(get_db),
+) -> IncidentOut:
+    return edit_incident(db, incident_id, payload)
+
+
+@app.delete(
+    "/api/v1/incidents/{incident_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_analyst)],
+)
+def archive_incident(
+    incident_id: UUID,
+    expected_version: int = Query(ge=1, le=2_147_483_647),
+    db: Session = Depends(get_db),
+) -> None:
+    incident = lock_incident(db, incident_id, expected_version)
+    if incident.status != "NEW":
+        raise HTTPException(status_code=409, detail="Only NEW incidents can be archived")
+    incident.archived_at = datetime.now(timezone.utc)
+    incident.version += 1
+    db.commit()
+
+
 def transition_incident(
     db: Session,
     incident_id: UUID,
@@ -142,6 +205,7 @@ def transition_incident(
     # Matching the state and version in the UPDATE lets only one concurrent request win.
     statement = update(Incident).where(
         Incident.id == incident_id,
+        Incident.archived_at.is_(None),
         Incident.status == from_status,
         Incident.version == expected_version,
     ).values(status=to_status, version=Incident.version + 1)
@@ -156,7 +220,7 @@ def transition_incident(
         statement.returning(Incident.id, Incident.assigned_team)
     ).one_or_none()
     if updated is None:
-        incident = db.get(Incident, incident_id)
+        incident = db.scalar(active_incidents().where(Incident.id == incident_id))
         if incident is None:
             raise HTTPException(status_code=404, detail="Incident not found")
         if incident.version != expected_version:
@@ -238,11 +302,7 @@ def get_local_role(role: LocalRole = Depends(local_role)) -> dict[str, LocalRole
 )
 def review_incident(incident_id: UUID, review: ReviewIn, db: Session = Depends(get_db)) -> AuditEvent:
     # The incident lock serializes decisions with competing decisions and lifecycle writes.
-    incident = db.scalar(select(Incident).where(Incident.id == incident_id).with_for_update())
-    if not incident:
-        raise HTTPException(status_code=404, detail="Incident not found")
-    if incident.version != review.expected_version:
-        raise HTTPException(status_code=409, detail="Incident version is stale")
+    incident = lock_incident(db, incident_id, review.expected_version)
     if (
         incident.status != "AWAITING_APPROVAL"
         or incident.recommendation_id != review.recommendation_id

@@ -1,0 +1,268 @@
+{
+  "info": {
+    "name": "Incident Management Platform — Manual API workbench",
+    "description": "Open a request, edit its body or parameters, and click Send. Select Incident Management — Local. After creation, copy the response id and version into manual_incident_id and manual_version on the collection Variables tab. Copy the new version after each successful update. To review a submitted recommendation, also save its recommendation_id as manual_recommendation_id. The API supports the named lifecycle POSTs for updates.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "manual_incident_id",
+      "value": ""
+    },
+    {
+      "key": "manual_version",
+      "value": "1"
+    },
+    {
+      "key": "manual_recommendation_id",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "GET Health",
+      "request": {
+        "description": "Check that the local FastAPI server is reachable.",
+        "method": "GET",
+        "auth": {
+          "type": "noauth"
+        },
+        "url": "{{base_url}}/health"
+      }
+    },
+    {
+      "name": "POST Create incident",
+      "request": {
+        "description": "Edit the title, endpoint, HTTP 5xx status and observed timestamp in Body. Send, then copy id and version from the 201 response to collection variables.",
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{analyst_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/incidents",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Synthetic checkout incident\",\n  \"request_id\": \"postman-{{$guid}}\",\n  \"endpoint\": \"POST /api/checkout\",\n  \"status_code\": 500,\n  \"observed_at\": \"{{$isoTimestamp}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "GET List incidents",
+      "request": {
+        "description": "Edit limit and offset in Params to page through incidents.",
+        "method": "GET",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{viewer_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/incidents?limit=20&offset=0"
+      }
+    },
+    {
+      "name": "GET Get incident by ID",
+      "request": {
+        "description": "Set manual_incident_id to the ID you want to inspect. Copy the current version before making an update.",
+        "method": "GET",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{viewer_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/incidents/{{manual_incident_id}}"
+      }
+    },
+    {
+      "name": "POST Assign incident",
+      "request": {
+        "description": "Set the collection incident ID and current version. Edit team in the body. This updates NEW to ASSIGNED.",
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{analyst_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/incidents/{{manual_incident_id}}/assign",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"expected_version\": {{manual_version}},\n  \"team\": \"Checkout Support\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST Start investigation",
+      "request": {
+        "description": "Use the version returned by assignment. This updates ASSIGNED to INVESTIGATING.",
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{analyst_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/incidents/{{manual_incident_id}}/investigate",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"expected_version\": {{manual_version}}\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST Submit recommendation",
+      "request": {
+        "description": "Use the current version and edit both recommendation fields. This sets AWAITING_APPROVAL. Copy recommendation_id and version from the response.",
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{analyst_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/incidents/{{manual_incident_id}}/submit-for-approval",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"expected_version\": {{manual_version}},\n  \"recommendation\": {\n    \"summary\": \"Review checkout logs for the synthetic request ID.\",\n    \"runbook_excerpt\": \"Correlate the request ID and confirm the expected response in the simulator.\"\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST Approve recommendation",
+      "request": {
+        "description": "Set the current incident version and exact recommendation ID. Send one decision per recommendation, then use GET Get incident by ID to inspect the audit history.",
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{approver_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/incidents/{{manual_incident_id}}/reviews",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"expected_version\": {{manual_version}},\n  \"recommendation_id\": \"{{manual_recommendation_id}}\",\n  \"decision\": \"approved\",\n  \"note\": \"Manual Postman review.\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST Reject recommendation",
+      "request": {
+        "description": "Set the current incident version and exact recommendation ID. Send one decision per recommendation, then use GET Get incident by ID to inspect the audit history.",
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{approver_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/incidents/{{manual_incident_id}}/reviews",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"expected_version\": {{manual_version}},\n  \"recommendation_id\": \"{{manual_recommendation_id}}\",\n  \"decision\": \"rejected\",\n  \"note\": \"Manual Postman review.\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

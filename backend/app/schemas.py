@@ -2,13 +2,17 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, model_validator
+
+IncidentTitle = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+IncidentDescription = Annotated[str, StringConstraints(strip_whitespace=True, max_length=4000)]
 
 
 class IncidentCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+    title: IncidentTitle
+    description: IncidentDescription | None = None
     request_id: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
     endpoint: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
     status_code: int = Field(ge=500, le=599, strict=True)
@@ -23,6 +27,24 @@ class IncidentVersion(BaseModel):
 
 class AssignIncident(IncidentVersion):
     team: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+
+
+class ReplaceIncident(IncidentVersion):
+    title: IncidentTitle
+    description: IncidentDescription | None
+
+
+class PatchIncident(IncidentVersion):
+    title: IncidentTitle | None = None
+    description: IncidentDescription | None = None
+
+    @model_validator(mode="after")
+    def validate_edits(self) -> "PatchIncident":
+        if not self.model_fields_set.intersection({"title", "description"}):
+            raise ValueError("Provide at least one editable incident field")
+        if "title" in self.model_fields_set and self.title is None:
+            raise ValueError("Incident title cannot be null")
+        return self
 
 
 class LifecycleEventOut(BaseModel):
@@ -68,6 +90,7 @@ class SubmitRecommendation(IncidentVersion):
 class IncidentOut(BaseModel):
     id: UUID
     title: str
+    description: str | None
     status: str
     assigned_team: str | None
     version: int
