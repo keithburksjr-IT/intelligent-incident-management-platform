@@ -296,6 +296,171 @@
           }
         }
       }
+    },
+    {
+      "name": "POST Report remediation success",
+      "request": {
+        "description": "Record a successful synthetic outcome in REMEDIATING to enter VERIFYING.",
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{approver_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/incidents/{{manual_incident_id}}/remediation-outcome",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"expected_version\": {{manual_version}},\n  \"recommendation_id\": \"{{manual_recommendation_id}}\",\n  \"report_id\": \"{{$guid}}\",\n  \"outcome\": \"succeeded\",\n  \"note\": \"Synthetic remediation finished successfully.\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST Report remediation failure",
+      "request": {
+        "description": "Use on a separate REMEDIATING incident. A synthetic failure escalates it for human follow-up.",
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{approver_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/incidents/{{manual_incident_id}}/remediation-outcome",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"expected_version\": {{manual_version}},\n  \"recommendation_id\": \"{{manual_recommendation_id}}\",\n  \"report_id\": \"{{$guid}}\",\n  \"outcome\": \"failed\",\n  \"note\": \"Synthetic remediation failed. Investigate manually.\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST Verify recovery passed",
+      "request": {
+        "description": "Use in VERIFYING. Three 2xx probes for the original failing endpoint move the incident to RESOLVED.",
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{analyst_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/incidents/{{manual_incident_id}}/verify-recovery",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"expected_version\": {{manual_version}},\n  \"recommendation_id\": \"{{manual_recommendation_id}}\",\n  \"report_id\": \"{{$guid}}\",\n  \"endpoint\": \"POST /api/checkout\",\n  \"status_codes\": [\n    200,\n    201,\n    204\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST Verify recovery inconclusive",
+      "request": {
+        "description": "Use in VERIFYING. One successful probe is saved but is insufficient to resolve. Update the version before sending another report.",
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{analyst_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/incidents/{{manual_incident_id}}/verify-recovery",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"expected_version\": {{manual_version}},\n  \"recommendation_id\": \"{{manual_recommendation_id}}\",\n  \"report_id\": \"{{$guid}}\",\n  \"endpoint\": \"POST /api/checkout\",\n  \"status_codes\": [\n    200\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST Verify recovery failed",
+      "request": {
+        "description": "Use in VERIFYING. An observed 5xx response escalates the incident.",
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{analyst_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/incidents/{{manual_incident_id}}/verify-recovery",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"expected_version\": {{manual_version}},\n  \"recommendation_id\": \"{{manual_recommendation_id}}\",\n  \"report_id\": \"{{$guid}}\",\n  \"endpoint\": \"POST /api/checkout\",\n  \"status_codes\": [\n    200,\n    503,\n    200\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
     }
   ]
 }
