@@ -102,7 +102,10 @@ class IncidentOut(BaseModel):
     lifecycle_events: list[LifecycleEventOut]
 
 
-class ReviewIn(IncidentVersion):
+class RecommendationVersion(IncidentVersion):
     recommendation_id: UUID
+
+
+class ReviewIn(RecommendationVersion):
     decision: Literal["approved", "rejected"]
     note: str = Field(default="", max_length=2000)
