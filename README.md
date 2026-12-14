@@ -159,6 +159,54 @@ This local API only records the state change. Actual execution requires a
 separate executor identity and independent checks of approval expiry, exact
 action and target, and replay protection as defined in the specification.
 
+## Synthetic recovery policy
+
+The specification requires recovery verification before resolution and directs
+failed recovery to rollback or escalation. It leaves the manual roles,
+probe threshold, and inconclusive result handling open. This local demo uses
+the following rules.
+
+| Step | Recorder | Evidence | Resulting state |
+| --- | --- | --- | --- |
+| Remediation outcome | Approver | Synthetic outcome and a nonblank observation note | Success moves to `VERIFYING`. Failure moves to `ESCALATED` for human follow-up. |
+| Recovery verification | Analyst | One to three synthetic HTTP status codes for the original failing endpoint, submitted after a successful outcome | Three 2xx responses resolve the incident. Any 5xx escalates it. Other results are inconclusive and leave it in `VERIFYING`. |
+
+Send `expected_version`, the current approved `recommendation_id`, and a
+fresh `report_id` UUID with each report. The API verifies the exact approved
+recommendation and saves the report, version increment, and any lifecycle
+transition in one transaction. For an inconclusive check, use the returned
+version and a fresh report ID to submit more evidence. A reused report ID is a
+conflict. `ESCALATED` calls for human review. This slice records synthetic
+observations and leaves execution, automated retry or rollback, notifications,
+and closure for later work.
+
+- `POST /api/v1/incidents/{id}/remediation-outcome` also takes `outcome`
+  (`succeeded` or `failed`) and `note`.
+- `POST /api/v1/incidents/{id}/verify-recovery` also takes `endpoint` and
+  `status_codes`, for example `"POST /api/checkout"` and `[200, 201, 204]`.
+- The incident response exposes the persisted reports as `recovery_evidence`.
+  Migration `0006` creates the evidence table.
+
+### Walk through recovery in Postman
+
+In the manual workbench, create, assign, investigate, and submit an incident.
+Approve its recommendation, refresh `manual_version`, then send **POST Record
+start of remediation**. Keep the same `manual_recommendation_id` through the
+recovery steps and copy the returned version after every successful write.
+
+- **Recovery:** Send **POST Report remediation success**, then **POST Verify
+  recovery passed**. Read the incident and check that it is `RESOLVED` with both
+  reports in `recovery_evidence`.
+- **Inconclusive or failed recovery:** Use a separate incident. After a
+  successful outcome, send **POST Verify recovery inconclusive** to see it
+  remain in `VERIFYING`. Then send **POST Verify recovery failed** with the
+  updated version to see it reach `ESCALATED`. To escalate directly from
+  `REMEDIATING`, use **POST Report remediation failure** on another incident.
+
+The requests generate a report UUID on each send. To test a replay, copy the
+previous report's UUID into the request body in place of `{{$guid}}` and use
+the current version.
+
 ## Verify
 
 With PostgreSQL running and dependencies installed:

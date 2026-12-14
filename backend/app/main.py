@@ -9,10 +9,11 @@ from sqlalchemy.orm import Session, selectinload
 
 from .auth import LocalRole, local_role, require_analyst, require_approver
 from .database import get_db
-from .models import AuditEvent, Evidence, Incident, LifecycleEvent
+from .models import AuditEvent, Evidence, Incident, LifecycleEvent, RecoveryEvidence
 from .schemas import (
     AssignIncident, AuditEventOut, IncidentCreate, IncidentOut, IncidentVersion,
-    PatchIncident, Recommendation, RecommendationVersion, ReplaceIncident, ReviewIn, SubmitRecommendation,
+    PatchIncident, Recommendation, RecommendationVersion, RecoveryReport, RecoveryVerification,
+    RemediationOutcome, ReplaceIncident, ReviewIn, SubmitRecommendation,
 )
 
 DEMO_RECOMMENDATION = Recommendation(
@@ -44,6 +45,7 @@ def incident_query():
         selectinload(Incident.evidence),
         selectinload(Incident.audit_events),
         selectinload(Incident.lifecycle_events),
+        selectinload(Incident.recovery_evidence),
     )
 
 
@@ -76,6 +78,7 @@ def serialize(incident: Incident) -> IncidentOut:
             "recommendation_id": incident.recommendation_id,
             "audit_events": incident.audit_events,
             "lifecycle_events": incident.lifecycle_events,
+            "recovery_evidence": incident.recovery_evidence,
         }
     )
 
@@ -289,6 +292,24 @@ def submit_for_approval(
     )
 
 
+def require_matching_approval(db: Session, incident: Incident, recommendation_id: UUID) -> None:
+    if (
+        not incident.assigned_team
+        or incident.recommendation_id != recommendation_id
+        or incident.submitted_recommendation is None
+    ):
+        raise HTTPException(status_code=409, detail="Current submitted recommendation and assigned team are required")
+
+    approval = db.scalar(select(AuditEvent).where(
+        AuditEvent.incident_id == incident.id,
+        AuditEvent.recommendation_id == recommendation_id,
+        AuditEvent.decision == "approved",
+        AuditEvent.actor == "local-approver",
+    ))
+    if approval is None or approval.recommendation_snapshot != incident.submitted_recommendation:
+        raise HTTPException(status_code=409, detail="An approval matching the current recommendation is required")
+
+
 @app.post(
     "/api/v1/incidents/{incident_id}/start-remediation",
     response_model=IncidentOut,
@@ -300,21 +321,7 @@ def start_remediation(
     incident = lock_incident(db, incident_id, payload.expected_version)
     if incident.status != "AWAITING_APPROVAL":
         raise HTTPException(status_code=409, detail="Only AWAITING_APPROVAL incidents can enter remediation")
-    if (
-        not incident.assigned_team
-        or incident.recommendation_id != payload.recommendation_id
-        or incident.submitted_recommendation is None
-    ):
-        raise HTTPException(status_code=409, detail="Current submitted recommendation and assigned team are required")
-
-    approval = db.scalar(select(AuditEvent).where(
-        AuditEvent.incident_id == incident.id,
-        AuditEvent.recommendation_id == payload.recommendation_id,
-        AuditEvent.decision == "approved",
-        AuditEvent.actor == "local-approver",
-    ))
-    if approval is None or approval.recommendation_snapshot != incident.submitted_recommendation:
-        raise HTTPException(status_code=409, detail="An approval matching the current recommendation is required")
+    require_matching_approval(db, incident, payload.recommendation_id)
 
     incident.status = "REMEDIATING"
     incident.version += 1
@@ -327,6 +334,95 @@ def start_remediation(
     ))
     db.commit()
     return serialize(incident)
+
+
+def lock_recovery_report(
+    db: Session, incident_id: UUID, report: RecoveryReport, source_state: str,
+) -> Incident:
+    incident = lock_incident(db, incident_id, report.expected_version)
+    existing = db.scalar(select(RecoveryEvidence.id).where(
+        RecoveryEvidence.incident_id == incident.id,
+        RecoveryEvidence.report_id == report.report_id,
+    ))
+    if existing is not None:
+        raise HTTPException(status_code=409, detail="Recovery report already recorded")
+    if incident.status != source_state:
+        raise HTTPException(status_code=409, detail=f"Report requires incident in {source_state}")
+    require_matching_approval(db, incident, report.recommendation_id)
+    return incident
+
+
+def save_recovery_report(
+    db: Session,
+    incident: Incident,
+    evidence: RecoveryEvidence,
+    next_state: str,
+) -> IncidentOut:
+    incident.recovery_evidence.append(evidence)
+    incident.version += 1
+    if incident.status != next_state:
+        incident.lifecycle_events.append(LifecycleEvent(
+            from_status=incident.status,
+            to_status=next_state,
+            assigned_team=incident.assigned_team,
+            actor=evidence.actor,
+        ))
+        incident.status = next_state
+    db.flush()
+    response = serialize(incident)
+    db.commit()
+    return response
+
+
+@app.post(
+    "/api/v1/incidents/{incident_id}/remediation-outcome",
+    response_model=IncidentOut,
+    dependencies=[Depends(require_approver)],
+)
+def record_remediation_outcome(
+    incident_id: UUID, payload: RemediationOutcome, db: Session = Depends(get_db),
+) -> IncidentOut:
+    incident = lock_recovery_report(db, incident_id, payload, "REMEDIATING")
+    evidence = RecoveryEvidence(
+        report_id=payload.report_id,
+        recommendation_id=payload.recommendation_id,
+        kind="remediation_outcome",
+        result=payload.outcome,
+        details={"note": payload.note},
+        actor="local-approver",
+    )
+    next_state = "VERIFYING" if payload.outcome == "succeeded" else "ESCALATED"
+    return save_recovery_report(db, incident, evidence, next_state)
+
+
+@app.post(
+    "/api/v1/incidents/{incident_id}/verify-recovery",
+    response_model=IncidentOut,
+    dependencies=[Depends(require_analyst)],
+)
+def verify_recovery(
+    incident_id: UUID, payload: RecoveryVerification, db: Session = Depends(get_db),
+) -> IncidentOut:
+    incident = lock_recovery_report(db, incident_id, payload, "VERIFYING")
+    if not any(event.endpoint == payload.endpoint for event in incident.evidence):
+        raise HTTPException(status_code=409, detail="Verification endpoint must match incident evidence")
+
+    codes = payload.status_codes
+    if any(code >= 500 for code in codes):
+        result, next_state = "failed", "ESCALATED"
+    elif len(codes) == 3 and all(200 <= code < 300 for code in codes):
+        result, next_state = "passed", "RESOLVED"
+    else:
+        result, next_state = "inconclusive", "VERIFYING"
+    evidence = RecoveryEvidence(
+        report_id=payload.report_id,
+        recommendation_id=payload.recommendation_id,
+        kind="recovery_verification",
+        result=result,
+        details={"endpoint": payload.endpoint, "status_codes": codes},
+        actor="local-analyst",
+    )
+    return save_recovery_report(db, incident, evidence, next_state)
 
 
 @app.get("/api/local/me")
