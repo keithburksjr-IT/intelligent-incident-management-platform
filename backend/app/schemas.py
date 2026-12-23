@@ -87,6 +87,17 @@ class SubmitRecommendation(IncidentVersion):
     recommendation: Recommendation
 
 
+class RecoveryEvidenceOut(BaseModel):
+    report_id: UUID
+    recommendation_id: UUID
+    kind: str
+    result: str
+    details: dict
+    actor: str
+    created_at: datetime
+    model_config = ConfigDict(from_attributes=True)
+
+
 class IncidentOut(BaseModel):
     id: UUID
     title: str
@@ -100,6 +111,7 @@ class IncidentOut(BaseModel):
     recommendation_id: UUID | None
     audit_events: list[AuditEventOut]
     lifecycle_events: list[LifecycleEventOut]
+    recovery_evidence: list[RecoveryEvidenceOut]
 
 
 class RecommendationVersion(IncidentVersion):
@@ -109,3 +121,17 @@ class RecommendationVersion(IncidentVersion):
 class ReviewIn(RecommendationVersion):
     decision: Literal["approved", "rejected"]
     note: str = Field(default="", max_length=2000)
+
+
+class RecoveryReport(RecommendationVersion):
+    report_id: UUID
+
+
+class RemediationOutcome(RecoveryReport):
+    outcome: Literal["succeeded", "failed"]
+    note: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+
+
+class RecoveryVerification(RecoveryReport):
+    endpoint: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
+    status_codes: list[Annotated[int, Field(ge=100, le=599, strict=True)]] = Field(min_length=1, max_length=3)

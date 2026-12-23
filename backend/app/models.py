@@ -26,6 +26,26 @@ class Incident(Base):
     lifecycle_events: Mapped[list["LifecycleEvent"]] = relationship(
         cascade="all, delete-orphan", order_by="LifecycleEvent.id",
     )
+    recovery_evidence: Mapped[list["RecoveryEvidence"]] = relationship(
+        cascade="all, delete-orphan", order_by="RecoveryEvidence.id",
+    )
+
+
+class RecoveryEvidence(Base):
+    __tablename__ = "recovery_evidence"
+    __table_args__ = (
+        UniqueConstraint("incident_id", "report_id", name="uq_recovery_evidence_incident_report"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    incident_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("incidents.id", ondelete="CASCADE"))
+    report_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    recommendation_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    kind: Mapped[str] = mapped_column(String(30))
+    result: Mapped[str] = mapped_column(String(30))
+    details: Mapped[dict] = mapped_column(JSONB())
+    actor: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class LifecycleEvent(Base):
