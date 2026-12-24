@@ -98,6 +98,36 @@ class RecoveryEvidenceOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+PostmortemText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+
+
+class CorrectiveAction(BaseModel):
+    model_config = ConfigDict(extra="forbid", from_attributes=True)
+
+    action: PostmortemText
+    owner: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+    status: Literal["OPEN", "DONE"]
+
+
+class PostmortemData(BaseModel):
+    model_config = ConfigDict(extra="forbid", from_attributes=True)
+
+    verification_report_id: UUID
+    impact: PostmortemText
+    root_cause: PostmortemText
+    resolution: PostmortemText
+    actions: list[CorrectiveAction] = Field(min_length=1, max_length=20)
+
+
+class CloseIncident(IncidentVersion):
+    postmortem: PostmortemData
+
+
+class PostmortemOut(PostmortemData):
+    actor: str
+    created_at: datetime
+
+
 class IncidentOut(BaseModel):
     id: UUID
     title: str
@@ -112,6 +142,7 @@ class IncidentOut(BaseModel):
     audit_events: list[AuditEventOut]
     lifecycle_events: list[LifecycleEventOut]
     recovery_evidence: list[RecoveryEvidenceOut]
+    postmortem: PostmortemOut | None
 
 
 class RecommendationVersion(IncidentVersion):

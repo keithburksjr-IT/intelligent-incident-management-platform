@@ -177,8 +177,8 @@ recommendation and saves the report, version increment, and any lifecycle
 transition in one transaction. For an inconclusive check, use the returned
 version and a fresh report ID to submit more evidence. A reused report ID is a
 conflict. `ESCALATED` calls for human review. This slice records synthetic
-observations and leaves execution, automated retry or rollback, notifications,
-and closure for later work.
+observations and leaves execution, automated retry or rollback, and
+notifications for later work.
 
 - `POST /api/v1/incidents/{id}/remediation-outcome` also takes `outcome`
   (`succeeded` or `failed`) and `note`.
@@ -206,6 +206,48 @@ recovery steps and copy the returned version after every successful write.
 The requests generate a report UUID on each send. To test a replay, copy the
 previous report's UUID into the request body in place of `{{$guid}}` and use
 the current version.
+
+## Closure and postmortem policy (WF-04)
+
+The specification requires resolution evidence and a postmortem before
+`RESOLVED → CLOSED`. It leaves closure authority, required fields and the
+effect of outstanding actions open. The local demo uses these rules.
+
+- An analyst submits one final postmortem and closes a resolved incident
+  in one transaction. Approvers retain their remediation decision role.
+  All three roles can read the result. There is no draft or reopen step.
+- Supply the current version and the passing verification report UUID.
+  The server checks the matching approved recommendation, a preceding
+  successful outcome and three 2xx observations for the affected endpoint.
+  A status label alone cannot establish recovery.
+- Provide a nonblank impact summary, root cause and resolution, plus at
+  least one corrective action with an owner and status (`OPEN` or `DONE`).
+  Open actions do not block closure because longer-term prevention may
+  continue after service recovery. These are snapshots at closure.
+  Updating tasks after closure is outside this demo.
+- The final postmortem, actions, evidence reference, version increment
+  and lifecycle event are saved together. A rejected request changes none
+  of them. Closure does not archive the incident.
+
+Migration `0007` adds `postmortems` and `postmortem_action_items`. Existing
+incidents return `postmortem: null` until closed. A downgrade is blocked
+once a postmortem exists.
+
+### Close a synthetic incident in Postman
+
+1. Refresh the Manual API workbench collection and follow the successful
+   recovery path above. Copy the resolved incident's version into
+   `manual_version` and the **passed** verification's `report_id` from
+   `recovery_evidence` into `manual_verification_id`.
+2. Send **POST Close denied (viewer)** (403) and **POST Close denied
+   (incomplete)** (422). **GET Get incident by ID** should still show
+   `RESOLVED`, unchanged history and a null `postmortem`.
+3. Edit the synthetic fields in **POST Close incident** and send it.
+   `POST /api/v1/incidents/{id}/close` takes `expected_version` and a
+   `postmortem` containing `verification_report_id`, `impact`, `root_cause`,
+   `resolution` and 1–20 `actions` with `action`, `owner` and `status`.
+4. Expect 200 and `CLOSED`. Repeat the request (409), then read the
+   incident again. Check for one closure event and the saved postmortem.
 
 ## Verify
 

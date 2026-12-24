@@ -1,11 +1,13 @@
+from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import event
 
 from app.database import SessionLocal, settings
 from app.main import app
-from app.models import Incident
+from app.models import Incident, LifecycleEvent
 
 ANALYST = {"Authorization": "Bearer test-analyst"}
 APPROVER = {"Authorization": "Bearer test-approver"}
@@ -164,3 +166,116 @@ def test_failed_synthetic_recovery_escalates(remediating_incident, phase):
     assert escalated["lifecycle_events"][-1]["to_status"] == "ESCALATED"
     assert escalated["audit_events"] == started["audit_events"]
     assert client.get(path, headers=VIEWER).json() == escalated
+
+
+def close_body(incident):
+    return {
+        "expected_version": incident["version"],
+        "postmortem": {
+            "verification_report_id": incident["recovery_evidence"][-1]["report_id"],
+            "impact": "Synthetic checkout returned HTTP 500.",
+            "root_cause": "Invalid synthetic checkout configuration.",
+            "resolution": "Restored fixture and observed three successful responses.",
+            "actions": [
+                {"action": "Add regression test", "owner": "Checkout", "status": "OPEN"},
+                {"action": "Check fixture", "owner": "QA", "status": "DONE"},
+            ],
+        },
+    }
+
+
+@pytest.fixture
+def resolved_incident(remediating_incident):
+    client, path, started = remediating_incident
+    verifying = client.post(f"{path}/remediation-outcome", headers=APPROVER, json={
+        **report_for(started), "outcome": "succeeded", "note": "Synthetic fixture restored.",
+    }).json()
+    assert verifying["status"] == "VERIFYING"
+    assert client.post(f"{path}/close", headers=ANALYST, json=close_body(verifying)).status_code == 409
+    assert client.get(path, headers=VIEWER).json() == verifying
+    resolved = client.post(f"{path}/verify-recovery", headers=ANALYST, json={
+        **report_for(verifying), "endpoint": ENDPOINT, "status_codes": [200, 201, 204],
+    }).json()
+    assert resolved["status"] == "RESOLVED" and resolved["postmortem"] is None
+    return client, path, resolved
+
+
+def test_closure_denials_preserve_incident(resolved_incident):
+    client, path, resolved = resolved_incident
+    body = close_body(resolved)
+    data = body["postmortem"]
+
+    def deny(headers, payload, code):
+        assert client.post(f"{path}/close", headers=headers, json=payload).status_code == code
+        assert client.get(path, headers=VIEWER).json() == resolved
+
+    deny({}, body, 401)
+    for role in (VIEWER, APPROVER):
+        deny(role, body, 403)
+    deny(ANALYST, {**body, "expected_version": resolved["version"] - 1}, 409)
+    deny(ANALYST, {"expected_version": resolved["version"]}, 422)
+    for report_id in (str(uuid4()), resolved["recovery_evidence"][0]["report_id"]):
+        deny(ANALYST, {**body, "postmortem": {**data, "verification_report_id": report_id}}, 409)
+    for invalid in (
+        {"impact": " "}, {"root_cause": ""}, {"resolution": " "}, {"actions": []},
+        {"actions": [{**data["actions"][0], "owner": " "}]},
+        {"actions": [{**data["actions"][0], "status": "UNKNOWN"}]},
+    ):
+        deny(ANALYST, {**body, "postmortem": {**data, **invalid}}, 422)
+
+
+@pytest.mark.parametrize("missing", ["remediation_outcome", "recovery_verification"])
+def test_resolved_label_alone_cannot_close(resolved_incident, missing):
+    client, path, resolved = resolved_incident
+    with SessionLocal() as db:
+        incident = db.get(Incident, resolved["id"])
+        db.delete(next(report for report in incident.recovery_evidence if report.kind == missing))
+        db.commit()
+    before = client.get(path, headers=VIEWER).json()
+    assert client.post(f"{path}/close", headers=ANALYST, json=close_body(resolved)).status_code == 409
+    assert client.get(path, headers=VIEWER).json() == before
+
+
+def test_concurrent_closure_records_one_postmortem(resolved_incident):
+    client, path, resolved = resolved_incident
+    body = close_body(resolved)
+
+    def close(payload):
+        return client.post(f"{path}/close", headers=ANALYST, json=payload)
+
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        responses = list(workers.map(close, (body, body)))
+    assert sorted(response.status_code for response in responses) == [200, 409]
+    closed = next(response.json() for response in responses if response.status_code == 200)
+    event = closed["lifecycle_events"][-1]
+    assert event["created_at"] and closed["postmortem"]["created_at"]
+    assert closed == {
+        **resolved, "status": "CLOSED", "version": resolved["version"] + 1,
+        "postmortem": {
+            **body["postmortem"], "actor": "local-analyst", "created_at": closed["postmortem"]["created_at"],
+        },
+        "lifecycle_events": [*resolved["lifecycle_events"], {
+            "from_status": "RESOLVED", "to_status": "CLOSED", "actor": "local-analyst",
+            "assigned_team": resolved["assigned_team"], "created_at": event["created_at"],
+        }],
+    }
+    assert close(body).status_code == 409
+    assert close({**body, "expected_version": closed["version"]}).status_code == 409
+    for role in (ANALYST, VIEWER, APPROVER):
+        assert client.get(path, headers=role).json() == closed
+
+
+def test_closure_rolls_back_if_history_write_fails(resolved_incident):
+    client, path, resolved = resolved_incident
+
+    def fail_insert(mapper, connection, target):
+        if target.to_status == "CLOSED":
+            raise RuntimeError("Synthetic closure history failure")
+
+    event.listen(LifecycleEvent, "before_insert", fail_insert)
+    try:
+        with pytest.raises(RuntimeError, match="Synthetic closure history failure"):
+            client.post(f"{path}/close", headers=ANALYST, json=close_body(resolved))
+    finally:
+        event.remove(LifecycleEvent, "before_insert", fail_insert)
+    assert client.get(path, headers=VIEWER).json() == resolved

@@ -16,6 +16,10 @@
     {
       "key": "manual_recommendation_id",
       "value": ""
+    },
+    {
+      "key": "manual_verification_id",
+      "value": ""
     }
   ],
   "item": [
@@ -454,6 +458,105 @@
         "body": {
           "mode": "raw",
           "raw": "{\n  \"expected_version\": {{manual_version}},\n  \"recommendation_id\": \"{{manual_recommendation_id}}\",\n  \"report_id\": \"{{$guid}}\",\n  \"endpoint\": \"POST /api/checkout\",\n  \"status_codes\": [\n    200,\n    503,\n    200\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST Close denied (viewer)",
+      "request": {
+        "description": "Expect 403. Check the incident is still resolved.",
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{viewer_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/incidents/{{manual_incident_id}}/close",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"expected_version\": {{manual_version}},\n  \"postmortem\": {\n    \"verification_report_id\": \"{{manual_verification_id}}\",\n    \"impact\": \"Synthetic checkout requests returned HTTP 500.\",\n    \"root_cause\": \"Invalid checkout fixture.\",\n    \"resolution\": \"Restored fixture and verified three successful responses.\",\n    \"actions\": [\n      {\n        \"action\": \"Add a fixture regression test\",\n        \"owner\": \"Checkout Support\",\n        \"status\": \"OPEN\"\n      }\n    ]\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST Close denied (incomplete)",
+      "request": {
+        "description": "Expect 422 for missing corrective actions.",
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{analyst_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/incidents/{{manual_incident_id}}/close",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"expected_version\": {{manual_version}},\n  \"postmortem\": {\n    \"verification_report_id\": \"{{manual_verification_id}}\",\n    \"impact\": \"Synthetic checkout requests returned HTTP 500.\",\n    \"root_cause\": \"Invalid checkout fixture.\",\n    \"resolution\": \"Restored fixture and verified three successful responses.\",\n    \"actions\": []\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST Close incident",
+      "request": {
+        "description": "Use the current resolved version and the passing verification report_id in manual_verification_id. Expect CLOSED. Repeat for 409.",
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{analyst_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/incidents/{{manual_incident_id}}/close",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"expected_version\": {{manual_version}},\n  \"postmortem\": {\n    \"verification_report_id\": \"{{manual_verification_id}}\",\n    \"impact\": \"Synthetic checkout requests returned HTTP 500.\",\n    \"root_cause\": \"Invalid checkout fixture.\",\n    \"resolution\": \"Restored fixture and verified three successful responses.\",\n    \"actions\": [\n      {\n        \"action\": \"Add a fixture regression test\",\n        \"owner\": \"Checkout Support\",\n        \"status\": \"OPEN\"\n      }\n    ]\n  }\n}",
           "options": {
             "raw": {
               "language": "json"

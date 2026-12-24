@@ -9,9 +9,9 @@ from sqlalchemy.orm import Session, selectinload
 
 from .auth import LocalRole, local_role, require_analyst, require_approver
 from .database import get_db
-from .models import AuditEvent, Evidence, Incident, LifecycleEvent, RecoveryEvidence
+from .models import ActionItem, AuditEvent, Evidence, Incident, LifecycleEvent, Postmortem, RecoveryEvidence
 from .schemas import (
-    AssignIncident, AuditEventOut, IncidentCreate, IncidentOut, IncidentVersion,
+    AssignIncident, AuditEventOut, CloseIncident, IncidentCreate, IncidentOut, IncidentVersion,
     PatchIncident, Recommendation, RecommendationVersion, RecoveryReport, RecoveryVerification,
     RemediationOutcome, ReplaceIncident, ReviewIn, SubmitRecommendation,
 )
@@ -46,6 +46,7 @@ def incident_query():
         selectinload(Incident.audit_events),
         selectinload(Incident.lifecycle_events),
         selectinload(Incident.recovery_evidence),
+        selectinload(Incident.postmortem).selectinload(Postmortem.actions),
     )
 
 
@@ -79,6 +80,7 @@ def serialize(incident: Incident) -> IncidentOut:
             "audit_events": incident.audit_events,
             "lifecycle_events": incident.lifecycle_events,
             "recovery_evidence": incident.recovery_evidence,
+            "postmortem": incident.postmortem,
         }
     )
 
@@ -395,6 +397,10 @@ def record_remediation_outcome(
     return save_recovery_report(db, incident, evidence, next_state)
 
 
+def recovery_passed(codes: list[int]) -> bool:
+    return len(codes) == 3 and all(200 <= code < 300 for code in codes)
+
+
 @app.post(
     "/api/v1/incidents/{incident_id}/verify-recovery",
     response_model=IncidentOut,
@@ -410,7 +416,7 @@ def verify_recovery(
     codes = payload.status_codes
     if any(code >= 500 for code in codes):
         result, next_state = "failed", "ESCALATED"
-    elif len(codes) == 3 and all(200 <= code < 300 for code in codes):
+    elif recovery_passed(codes):
         result, next_state = "passed", "RESOLVED"
     else:
         result, next_state = "inconclusive", "VERIFYING"
@@ -472,3 +478,45 @@ def review_incident(incident_id: UUID, review: ReviewIn, db: Session = Depends(g
     db.commit()
     db.refresh(event)
     return event
+
+
+@app.post(
+    "/api/v1/incidents/{incident_id}/close",
+    response_model=IncidentOut,
+    dependencies=[Depends(require_analyst)],
+)
+def close_incident(incident_id: UUID, payload: CloseIncident, db: Session = Depends(get_db)) -> IncidentOut:
+    incident = lock_incident(db, incident_id, payload.expected_version)
+    if incident.status != "RESOLVED" or incident.postmortem is not None:
+        raise HTTPException(status_code=409, detail="Only a resolved incident without a postmortem can close")
+
+    data = payload.postmortem
+    reports = incident.recovery_evidence
+    verification = reports[-1] if reports else None
+    if (
+        verification is None
+        or verification.report_id != data.verification_report_id
+        or verification.kind != "recovery_verification"
+        or verification.result != "passed"
+        or not recovery_passed(verification.details.get("status_codes", []))
+        or not any(e.endpoint == verification.details.get("endpoint") for e in incident.evidence)
+    ):
+        raise HTTPException(status_code=409, detail="Passing verification for this incident is required")
+    require_matching_approval(db, incident, verification.recommendation_id)
+    if not any(
+        report.kind == "remediation_outcome" and report.result == "succeeded"
+        and report.recommendation_id == verification.recommendation_id
+        for report in reports[:-1]
+    ):
+        raise HTTPException(status_code=409, detail="Successful remediation for this recommendation is required")
+
+    incident.postmortem = Postmortem(
+        **data.model_dump(exclude={"actions"}),
+        actor="local-analyst",
+        actions=[ActionItem(**item.model_dump()) for item in data.actions],
+    )
+    return transition_incident(
+        db, incident_id, payload.expected_version,
+        from_status="RESOLVED", to_status="CLOSED",
+        invalid_state_detail="Only a resolved incident can close",
+    )

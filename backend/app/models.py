@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import DateTime, ForeignKey, ForeignKeyConstraint, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -29,6 +29,37 @@ class Incident(Base):
     recovery_evidence: Mapped[list["RecoveryEvidence"]] = relationship(
         cascade="all, delete-orphan", order_by="RecoveryEvidence.id",
     )
+    postmortem: Mapped["Postmortem | None"] = relationship(cascade="all, delete-orphan")
+
+
+class Postmortem(Base):
+    __tablename__ = "postmortems"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["incident_id", "verification_report_id"],
+            ["recovery_evidence.incident_id", "recovery_evidence.report_id"],
+            ondelete="NO ACTION", deferrable=True, initially="DEFERRED",
+        ),
+    )
+
+    incident_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("incidents.id", ondelete="CASCADE"), primary_key=True)
+    verification_report_id: Mapped[uuid.UUID]
+    impact: Mapped[str] = mapped_column(Text)
+    root_cause: Mapped[str] = mapped_column(Text)
+    resolution: Mapped[str] = mapped_column(Text)
+    actor: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    actions: Mapped[list["ActionItem"]] = relationship(cascade="all, delete-orphan", order_by="ActionItem.id")
+
+
+class ActionItem(Base):
+    __tablename__ = "postmortem_action_items"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    incident_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("postmortems.incident_id", ondelete="CASCADE"))
+    action: Mapped[str] = mapped_column(Text)
+    owner: Mapped[str] = mapped_column(String(100))
+    status: Mapped[str] = mapped_column(String(10))
 
 
 class RecoveryEvidence(Base):
