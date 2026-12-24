@@ -28,6 +28,8 @@ and local role lookup. The routers own the following operations.
 | Module | Responsibility |
 | --- | --- |
 | [incidents](../backend/app/incidents.py) | Create, list, read, edit, archive, assign, investigate and submit proposals |
+| [policy](../backend/app/policy.py) | Validate classification, choose a team and calculate priority |
+| [routing](../backend/app/routing.py) | Store the decision, evaluate deadlines and record SLA escalations |
 | [reviews](../backend/app/reviews.py) | Record decisions and validate approval against the current snapshot |
 | [recovery](../backend/app/recovery.py) | Enter remediation, accept synthetic observations and check resolution proof |
 | [closure](../backend/app/closure.py) | Save postmortems and close verified incidents |

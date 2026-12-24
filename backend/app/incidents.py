@@ -2,16 +2,19 @@ from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from . import policy
 from .auth import local_role, require_analyst
 from .database import get_db
 from .incident_store import incident_query, load_incident, lock_incident, serialize, transition_incident
-from .models import Evidence, Incident
+from .models import Evidence, Incident, SlaEscalation
+from .routing import check_deadlines, record_routing
 from .schemas import (
-    AssignIncident, IncidentCreate, IncidentOut, IncidentVersion, PatchIncident,
-    ReplaceIncident, SubmitRecommendation,
+    AssignIncident, EscalationOut, IncidentCreate, IncidentOut, IncidentVersion, PatchIncident,
+    ReplaceIncident, RouteIncident, SubmitRecommendation,
 )
 
 router = APIRouter()
@@ -28,10 +31,13 @@ def create_incident(payload: IncidentCreate, db: Session = Depends(get_db)) -> I
         title=payload.title, description=payload.description, created_at=datetime.now(timezone.utc),
     )
     incident.evidence.append(
-        Evidence(**payload.model_dump(exclude={"title", "description"}))
+        Evidence(**payload.model_dump(exclude={"title", "description", "classification"}))
     )
     db.add(incident)
     try:
+        db.flush()
+        if payload.classification:
+            return route_new(db, incident, payload.classification)
         db.commit()
     except IntegrityError as exc:
         db.rollback()
@@ -162,3 +168,46 @@ def submit_for_approval(
         invalid_state_detail="Only INVESTIGATING incidents can be submitted for approval",
         recommendation=payload.recommendation,
     )
+
+
+@router.get("/api/v1/routing-policy", dependencies=[Depends(local_role)])
+def routing_policy() -> dict:
+    return {
+        "version": policy.VERSION, "teams": policy.TEAMS, "subcategories": policy.SUBCATEGORIES,
+        "security_indicators": policy.INDICATORS, "minimum_p2": sorted(policy.HIGH_RISK),
+        "impact_by_urgency": policy.MATRIX,
+        "targets_minutes": {
+            p: {"response": values[0], "resolution": values[1]} for p, values in policy.TARGETS.items()
+        },
+    }
+
+
+def route_new(db: Session, incident: Incident, classification: policy.Classification) -> IncidentOut:
+    if incident.status != "NEW":
+        raise HTTPException(409, "Only NEW incidents can be classified and routed")
+    routing = record_routing(incident, classification)
+    return transition_incident(
+        db, incident.id, incident.version, from_status="NEW", to_status="ASSIGNED",
+        team=routing.team, invalid_state_detail="Only NEW incidents can be classified and routed",
+    )
+
+
+@router.post("/api/v1/incidents/{incident_id}/route", dependencies=[Depends(require_analyst)])
+def route_incident(incident_id: UUID, payload: RouteIncident, db: Session = Depends(get_db)) -> IncidentOut:
+    incident = lock_incident(db, incident_id, payload.expected_version)
+    return route_new(db, incident, payload.classification)
+
+
+@router.post("/api/v1/sla/check", dependencies=[Depends(require_analyst)])
+def check_sla(incident_id: UUID | None = None, db: Session = Depends(get_db)) -> list[EscalationOut]:
+    return check_deadlines(db, incident_id)
+
+
+@router.get("/api/v1/sla/escalations", dependencies=[Depends(local_role)])
+def list_escalations(
+    limit: int = Query(50, ge=1, le=100), offset: int = Query(0, ge=0), db: Session = Depends(get_db),
+) -> list[EscalationOut]:
+    query = select(SlaEscalation).order_by(
+        SlaEscalation.created_at.desc(), SlaEscalation.incident_id, SlaEscalation.target,
+    )
+    return list(db.scalars(query.limit(limit).offset(offset)))

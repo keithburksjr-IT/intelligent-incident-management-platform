@@ -905,6 +905,306 @@
           }
         }
       }
+    },
+    {
+      "name": "GET Routing policy",
+      "request": {
+        "description": "Review allowed category pairs, indicators, priority matrix and SLA targets in minutes.",
+        "method": "GET",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{viewer_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/routing-policy"
+      }
+    },
+    {
+      "name": "POST Create and route — Application",
+      "request": {
+        "description": "Expect ASSIGNED version 2, P2 Application Support. Save id and version, then start investigation without a separate assignment.",
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{analyst_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/incidents",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Synthetic Application alert\",\n  \"request_id\": \"postman-{{$guid}}\",\n  \"endpoint\": \"POST /api/checkout\",\n  \"status_code\": 500,\n  \"observed_at\": \"{{$isoTimestamp}}\",\n  \"classification\": {\n    \"service\": \"Checkout\",\n    \"category\": \"Application\",\n    \"subcategory\": \"HTTP 5xx\",\n    \"impact\": \"medium\",\n    \"urgency\": \"high\"\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST Create and route — Cybersecurity",
+      "request": {
+        "description": "Expect ASSIGNED version 2, P2 Cyber/SOC because of the priority floor. Save id and version, then start investigation without a separate assignment.",
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{analyst_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/incidents",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Synthetic Cybersecurity alert\",\n  \"request_id\": \"postman-{{$guid}}\",\n  \"endpoint\": \"POST /api/checkout\",\n  \"status_code\": 500,\n  \"observed_at\": \"{{$isoTimestamp}}\",\n  \"classification\": {\n    \"service\": \"Synthetic identity service\",\n    \"category\": \"Cybersecurity\",\n    \"subcategory\": \"Unauthorized access\",\n    \"impact\": \"low\",\n    \"urgency\": \"low\"\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST Create and route — AI Security",
+      "request": {
+        "description": "Expect ASSIGNED version 2, P1 Cyber/SOC. Save id and version, then start investigation without a separate assignment.",
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{analyst_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/incidents",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Synthetic AI Security alert\",\n  \"request_id\": \"postman-{{$guid}}\",\n  \"endpoint\": \"POST /api/checkout\",\n  \"status_code\": 500,\n  \"observed_at\": \"{{$isoTimestamp}}\",\n  \"classification\": {\n    \"service\": \"Synthetic agent gateway\",\n    \"category\": \"AI Security\",\n    \"subcategory\": \"Suspected prompt injection\",\n    \"impact\": \"high\",\n    \"urgency\": \"high\"\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST Create and route — Security override",
+      "request": {
+        "description": "Expect ASSIGNED version 2, P2 Cyber/SOC despite the Application category. Save id and version, then start investigation without a separate assignment.",
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{analyst_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/incidents",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Synthetic Security override alert\",\n  \"request_id\": \"postman-{{$guid}}\",\n  \"endpoint\": \"POST /api/checkout\",\n  \"status_code\": 500,\n  \"observed_at\": \"{{$isoTimestamp}}\",\n  \"classification\": {\n    \"service\": \"Checkout\",\n    \"category\": \"Application\",\n    \"subcategory\": \"HTTP 5xx\",\n    \"impact\": \"low\",\n    \"urgency\": \"low\",\n    \"security_indicator\": \"Unauthorized agent activity\"\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST Route denied (viewer)",
+      "request": {
+        "description": "Use an existing NEW incident and its current version. Viewer gets 403. Analyst routes to Cyber/SOC. Replays return 409.",
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{viewer_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/incidents/{{manual_incident_id}}/route",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"expected_version\": {{manual_version}},\n  \"classification\": {\n    \"service\": \"Synthetic agent gateway\",\n    \"category\": \"AI Security\",\n    \"subcategory\": \"Suspected prompt injection\",\n    \"impact\": \"high\",\n    \"urgency\": \"high\"\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST Classify and route NEW incident",
+      "request": {
+        "description": "Use an existing NEW incident and its current version. Viewer gets 403. Analyst routes to Cyber/SOC. Replays return 409.",
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{analyst_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/incidents/{{manual_incident_id}}/route",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"expected_version\": {{manual_version}},\n  \"classification\": {\n    \"service\": \"Synthetic agent gateway\",\n    \"category\": \"AI Security\",\n    \"subcategory\": \"Suspected prompt injection\",\n    \"impact\": \"high\",\n    \"urgency\": \"high\"\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST Check incident SLA",
+      "request": {
+        "description": "Record any newly missed targets for this incident. Repeat to see an empty array.",
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{analyst_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/sla/check?incident_id={{manual_incident_id}}",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST Sweep all SLAs",
+      "request": {
+        "description": "Runs across all routed incidents. Creates one escalation per missed target and returns only new records.",
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{analyst_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/sla/check",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "GET List SLA escalations",
+      "request": {
+        "description": "Read persisted deadline misses as the Incident Commander.",
+        "method": "GET",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{incident_commander_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/sla/escalations?limit=50&offset=0"
+      }
     }
   ]
 }

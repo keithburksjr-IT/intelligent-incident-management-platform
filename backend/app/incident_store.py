@@ -1,10 +1,12 @@
+from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session, selectinload
 
-from .models import Incident, LifecycleEvent, Postmortem
+from .models import Incident, LifecycleEvent, Postmortem, Routing
+from .routing import routing_view
 from .schemas import IncidentOut, Recommendation
 
 
@@ -25,6 +27,7 @@ def active_incidents():
 def incident_query():
     return active_incidents().options(
         selectinload(Incident.evidence),
+        selectinload(Incident.routing).selectinload(Routing.escalations),
         selectinload(Incident.audit_events),
         selectinload(Incident.lifecycle_events),
         selectinload(Incident.recovery_evidence),
@@ -63,6 +66,7 @@ def serialize(incident: Incident) -> IncidentOut:
             "lifecycle_events": incident.lifecycle_events,
             "recovery_evidence": incident.recovery_evidence,
             "postmortem": incident.postmortem,
+            "routing": routing_view(incident, datetime.now(timezone.utc)),
         }
     )
 

@@ -112,3 +112,31 @@ def test_invalid_history_aborts_entire_upgrade(migration):
     assert snapshot(db) == before
     # The earlier incident check must also have rolled back.
     db.exec_driver_sql("UPDATE incidents SET status='UNCONSTRAINED'")
+
+
+def test_routing_upgrade_and_downgrade_guard(migration):
+    config, db = migration
+    command.upgrade(config, "0009")
+    db.exec_driver_sql("""
+        INSERT INTO incidents (id, title, status, created_at, assigned_team, version)
+        VALUES (gen_random_uuid(), 'Existing manual incident', 'ASSIGNED', now(), 'Legacy', 2);
+        INSERT INTO lifecycle_events (incident_id, from_status, to_status, assigned_team, actor)
+        SELECT id, 'NEW', 'ASSIGNED', assigned_team, 'local-analyst' FROM incidents
+    """)
+    before = snapshot(db)
+    command.upgrade(config, "0010")
+    assert snapshot(db) == before
+    assert db.scalar(text("SELECT count(*) FROM incident_routing")) == 0
+    command.downgrade(config, "0009")
+    assert snapshot(db) == before
+    command.upgrade(config, "0010")
+    db.exec_driver_sql("""
+        INSERT INTO incident_routing (incident_id, classification, policy_version, priority, team,
+                                      reason, actor, created_at, response_due_at, resolution_due_at)
+        SELECT id, '{}', '1.0', 'P1', assigned_team, 'Fixture', 'local-analyst', now(),
+               now() + interval '15 minutes', now() + interval '4 hours' FROM incidents
+    """)
+    with pytest.raises(RuntimeError, match="discard routing decisions"), db.begin_nested():
+        command.downgrade(config, "0009")
+    assert db.scalar(text("SELECT priority FROM incident_routing")) == "P1"
+    assert snapshot(db) == before

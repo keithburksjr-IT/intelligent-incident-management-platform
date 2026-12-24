@@ -2,6 +2,14 @@
 
 A local workflow for synthetic HTTP 500 incidents. An analyst assigns the incident, starts investigation, and submits a recommendation. An approver reviews the submitted recommendation and records a decision in PostgreSQL.
 
+# Intelligent Incident Management
+
+A local FastAPI and PostgreSQL demo for synthetic HTTP 5xx incidents. Classify
+and route work, track response and resolution deadlines, review recommendations,
+record synthetic recovery evidence and verify corrective actions. React covers
+recommendation review. Use [Postman](#classification-routing-and-slas) for
+the full workflow. No remediation runs against real systems.
+
 ## Architecture
 
 See the [request flow and trust boundaries](docs/architecture.md),
@@ -106,6 +114,76 @@ when a valid role lacks permission. In the interactive API docs, use
 **Authorize** to enter the token for the role you want to test.
 
 API docs are at <http://localhost:8000/docs>. To stop the database, run `docker compose down`. Data remains in the named Docker volume; `docker compose down -v` intentionally removes it.
+
+## Classification, routing and SLAs
+
+Apply Alembic through `0010` and refresh the
+[manual Postman workbench](postman/incident-management-manual.postman_collection.json).
+Use the same [local accounts](#local-access). See the
+[policy matrix and clock rules](docs/routing.md) and
+[policy implementation](backend/app/policy.py).
+
+1. Send **GET Routing policy** to see the supported categories, indicators,
+   team mappings, impact/urgency matrix and SLA targets in minutes.
+2. Send **POST Create and route — AI Security**. The analyst provides a
+   classification alongside the synthetic HTTP event. The server returns
+   `201`, `ASSIGNED`, version 2, Cyber/SOC and P1. Inspect `routing.reason`,
+   `routing.policy_version`, `routing.response` and `routing.resolution`.
+   Save `id` and `version` as `manual_incident_id` and `manual_version`.
+3. Send **POST Start investigation** directly. A separate assignment is
+   unnecessary. Check that the response completion time is set. Resolution
+   still requires approval, a successful outcome and passing verification.
+4. Try the Application, Cybersecurity and Security override examples.
+   The override keeps the original Application classification and routes
+   to Cyber/SOC. Free text alone never changes routing.
+
+### Demonstrate an overdue incident
+
+In a disposable database, run the [seed command](#local-setup). The seed uses
+a fixed historical creation time of December 7, 2026 at 15:30 UTC. After that
+timestamp plus four hours, both P1 deadlines will have passed. Use a NEW
+seeded incident and copy its ID and current version into the manual variables.
+
+1. **POST Route denied (viewer)** returns 403. **POST Classify and route NEW
+   incident** uses the analyst token and returns the calculated deadlines.
+   A second attempt returns 409. The original clock never resets.
+2. **POST Check incident SLA** returns one record per missed target. Repeat
+   for an empty list. **POST Sweep all SLAs** checks every routed incident
+   in the selected database and can record other missed targets.
+3. **GET List SLA escalations** reads the persistent queue as Incident
+   Commander. **GET Get incident by ID** includes the same records under
+   `routing.escalations`. The incident remains assigned to Cyber/SOC.
+
+### Routing API
+
+- `GET /api/v1/routing-policy` returns the current versioned rules.
+- `POST /api/v1/incidents` optionally accepts a `classification` object.
+  Without it the existing NEW/manual workflow remains available.
+- `POST /api/v1/incidents/{id}/route` accepts the following body for a NEW incident.
+
+```json
+{
+  "expected_version": 1,
+  "classification": {
+    "service": "Checkout",
+    "category": "Application",
+    "subcategory": "HTTP 5xx",
+    "impact": "low",
+    "urgency": "low",
+    "security_indicator": "Unauthorized agent activity"
+  }
+}
+```
+
+- `POST /api/v1/sla/check` runs an analyst-initiated sweep. Supply the
+  optional `incident_id` query parameter for a single incident. Only newly
+  recorded escalations are returned. Reads never create escalations.
+- `GET /api/v1/sla/escalations?limit=50&offset=0` lists recorded escalations.
+  All local roles may read them. No external messages are sent.
+
+Migration `0010` preserves old incidents and histories with `routing: null`.
+It blocks downgrade after a routing decision exists. Avoid editing existing
+decisions to change policy. Update the policy version for future assignments.
 
 ## Incident API
 
@@ -331,7 +409,7 @@ into that collection's `edit_incident_id` and `edit_version` variables. Set
 For an automated check, run the smoke-test collection as follows.
 
 1. Start the local PostgreSQL and FastAPI services after applying migrations
-   through revision `0009`. Use an isolated test database if you want to keep
+   through revision `0010`. Use an isolated test database if you want to keep
    the synthetic incidents out of your demo history. The collection creates one
    incident per run, so it works against an empty migrated database without seeding.
 2. In Postman Desktop, select **Import** and import the

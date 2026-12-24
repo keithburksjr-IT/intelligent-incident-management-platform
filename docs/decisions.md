@@ -46,3 +46,23 @@ Use Node 24 and audit the full npm lockfile including development tools.
 High and critical advisories fail CI. Lower severities remain visible for
 review. The audit requires registry access and can fail during an outage.
 No automatic dependency fixes run in CI.
+
+## ADR 005 — Freeze routing decisions and keep SLA escalation independent
+
+A classified create and a versioned route request share the same NEW →
+ASSIGNED transition. FastAPI validates structured inputs and records the
+rule version, reasoning, team and deadlines in the same transaction.
+An ordinary category with a security indicator goes to Cyber/SOC.
+Read [the policy](routing.md) for the priority floor and clock rules.
+
+Keep the rules in version control so a local reviewer can reproduce the
+decision without a tenant, connector or external workflow engine. A
+Power Automate flow could coordinate an authorized check later. PostgreSQL
+remains the source of truth for deduplication and recovery history.
+
+The clock starts at incident creation. An SLA breach requires visibility
+while work continues. Record a separate escalation per incident and target
+instead of entering the recovery failure state. A local sweep locks eligible
+incidents in ID order while loading history. This is suitable for demo
+volumes. Before scheduled production use, measure contention and consider
+bounded batches and notification delivery.
