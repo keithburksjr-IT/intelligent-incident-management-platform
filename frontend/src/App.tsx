@@ -19,7 +19,7 @@ export default function App() {
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
   const [tokenInput, setTokenInput] = useState("");
-  const [access, setAccess] = useState<{ token: string; role: "viewer" | "analyst" | "approver" } | null>(null);
+  const [access, setAccess] = useState<{ token: string; role: "viewer" | "analyst" | "approver" | "incident_commander" | "problem_coordinator" } | null>(null);
   const [checkingAccess, setCheckingAccess] = useState(false);
 
   async function loadIncident(token: string, incidentId?: string) {

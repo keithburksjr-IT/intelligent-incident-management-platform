@@ -69,13 +69,27 @@ npm run dev
 
 ### Local access
 
-Generate three distinct tokens with `openssl rand -hex 32` (run it three times). Set
-`LOCAL_VIEWER_TOKEN`, `LOCAL_ANALYST_TOKEN`, and `LOCAL_APPROVER_TOKEN` in the root `.env`, then restart
-FastAPI. Keep the tokens in the server environment and use them only for this
-loopback demo.
+Generate six distinct tokens by running `openssl rand -hex 32` once per
+account. Set the keys below in the root `.env` and restart FastAPI. For
+Postman, use the equivalent lowercase key without `LOCAL_` (for example
+`problem_coordinator_token`). Keep credentials local. Never export filled
+environments or use real incident data.
+
+| Server key | Synthetic identity | Responsibilities |
+| --- | --- | --- |
+| `LOCAL_VIEWER_TOKEN` | `local-viewer` | Read only |
+| `LOCAL_ANALYST_TOKEN` | `local-analyst` | Investigate, verify recovery, submit postmortems, work assigned actions |
+| `LOCAL_APPROVER_TOKEN` | `local-approver` | Review recommendations and report remediation |
+| `LOCAL_INCIDENT_COMMANDER_TOKEN` | `local-incident-commander` | Close incidents |
+| `LOCAL_PROBLEM_COORDINATOR_TOKEN` | `local-coordinator` | Close incidents, manage actions and independently verify others' work |
+| `LOCAL_SECOND_COORDINATOR_TOKEN` | `local-coordinator-2` | Same permissions, separate identity |
+
+Tokens represent synthetic accounts. FastAPI checks identity, not the
+person holding a token. Keep the two coordinator tokens separate when
+demonstrating independent review.
 
 Open <http://localhost:5173>. Enter a token and select **Check access** to load
-the incident. All three roles can read incidents and audit history. To prepare a
+the incident. All five roles can read incidents and audit history. To prepare a
 recommendation for review, use the analyst token in the interactive API docs.
 Get the seeded incident, then call `assign`, `investigate`, and
 `submit-for-approval`, using the version returned by each preceding request.
@@ -209,45 +223,70 @@ the current version.
 
 ## Closure and postmortem policy (WF-04)
 
-The specification requires resolution evidence and a postmortem before
-`RESOLVED → CLOSED`. It leaves closure authority, required fields and the
-effect of outstanding actions open. The local demo uses these rules.
+The spec requires resolution evidence and a postmortem. The following local
+policy defines who can close incidents and verify the resulting work.
 
-- An analyst submits one final postmortem and closes a resolved incident
-  in one transaction. Approvers retain their remediation decision role.
-  All three roles can read the result. There is no draft or reopen step.
-- Supply the current version and the passing verification report UUID.
-  The server checks the matching approved recommendation, a preceding
-  successful outcome and three 2xx observations for the affected endpoint.
-  A status label alone cannot establish recovery.
-- Provide a nonblank impact summary, root cause and resolution, plus at
-  least one corrective action with an owner and status (`OPEN` or `DONE`).
-  Open actions do not block closure because longer-term prevention may
-  continue after service recovery. These are snapshots at closure.
-  Updating tasks after closure is outside this demo.
-- The final postmortem, actions, evidence reference, version increment
-  and lifecycle event are saved together. A rejected request changes none
-  of them. Closure does not archive the incident.
+1. An analyst submits `POST /api/v1/incidents/{id}/postmortem` with
+   `expected_version` and a `postmortem` containing `verification_report_id`,
+   `impact`, `root_cause`, `resolution` and 1–20 `actions`. Each action needs
+   a description (`action`), a named analyst or coordinator `owner` from
+   the table above and a `due_date` (YYYY-MM-DD). The server creates the
+   immutable snapshot, individual OPEN records and initial events together.
+   The incident stays RESOLVED and its version increases by one.
+2. An Incident Commander or Problem Coordinator reviews the record and
+   posts only `expected_version` to `/api/v1/incidents/{id}/close`.
+   Submission and closure both require RESOLVED, a matching approval,
+   successful remediation and the passing report for the affected endpoint
+   with three 2xx observations. Closure saves the authenticated actor,
+   transition and incident version together. Open work does not block closure.
 
-Migration `0007` adds `postmortems` and `postmortem_action_items`. Existing
-incidents return `postmortem: null` until closed. A downgrade is blocked
-once a postmortem exists.
+### Independent corrective actions
 
-### Close a synthetic incident in Postman
+The postmortem preserves the original assignment and status. Use the action ID
+from `postmortem.actions` to read live work from
+`GET /api/v1/corrective-actions/{id}`. The collection supports `incident_id`,
+`status`, `limit` and `offset`. All accounts can read both. Action changes
+never alter the incident version, snapshot or lifecycle history.
 
-1. Refresh the Manual API workbench collection and follow the successful
-   recovery path above. Copy the resolved incident's version into
-   `manual_version` and the **passed** verification's `report_id` from
-   `recovery_evidence` into `manual_verification_id`.
-2. Send **POST Close denied (viewer)** (403) and **POST Close denied
-   (incomplete)** (422). **GET Get incident by ID** should still show
-   `RESOLVED`, unchanged history and a null `postmortem`.
-3. Edit the synthetic fields in **POST Close incident** and send it.
-   `POST /api/v1/incidents/{id}/close` takes `expected_version` and a
-   `postmortem` containing `verification_report_id`, `impact`, `root_cause`,
-   `resolution` and 1–20 `actions` with `action`, `owner` and `status`.
-4. Expect 200 and `CLOSED`. Repeat the request (409), then read the
-   incident again. Check for one closure event and the saved postmortem.
+Each POST below uses `/api/v1/corrective-actions/{id}` plus the suffix shown.
+Send the current **action** version as `expected_version`. Every accepted
+request increments that version and appends one timestamped event.
+
+| Suffix | Permission and additional fields | Result |
+| --- | --- | --- |
+| `/assign` | Problem Coordinator supplies `owner` and `due_date` while OPEN | OPEN with updated assignment |
+| `/start` | Assigned owner only | OPEN → IN_PROGRESS |
+| `/submit` | Assigned owner supplies nonblank `evidence` | IN_PROGRESS → PENDING_VERIFICATION |
+| `/verify` | Independent Problem Coordinator supplies `decision` and nonblank `note` | `accepted` → CLOSED or `rejected` → IN_PROGRESS |
+
+An owner or submitter cannot accept or reject their own evidence. Assignment
+locks when work starts. After rejection, previous evidence stays in history
+and the owner must resubmit. Acceptance records `verified_by` and `verified_at`.
+
+Migration `0008` preserves `0007` snapshots including historical DONE labels.
+Without independent proof, imported work starts OPEN with the old label in
+its first event. A coordinator must assign a named owner and due date before
+work starts. Downgrade is blocked once new action history exists.
+
+### Manual Postman walkthrough
+
+Refresh the Manual API workbench and add the three new token keys from the
+local environment template. Update `manual_version` after each incident write.
+
+1. Follow the successful recovery path above. Copy the passed verification's
+   `report_id` to `manual_verification_id`. Try **Close denied (missing
+   postmortem)** (409), then **Submit postmortem** as the analyst.
+2. Copy the first action ID to `manual_action_id`. Try **Close denied
+   (analyst)** (403), then **Close incident** or its coordinator alternative.
+3. **List corrective actions** and **Get corrective action**. Copy the live
+   version into `manual_action_version` after every action write, including
+   optional reassignment. The first sample action belongs to `local-coordinator`.
+4. **Start corrective action**, then **Submit completion evidence**.
+   Both **Verify denied** requests return 403. **Reject completion** as
+   the second coordinator, edit the evidence and submit it again.
+5. **Accept completion** as the second coordinator. A repeat returns 409.
+   Read the action for both attempts and the incident for the unchanged
+   snapshot. The second action remains OPEN.
 
 ## Verify
 
@@ -279,7 +318,7 @@ into that collection's `edit_incident_id` and `edit_version` variables. Set
 For an automated check, run the smoke-test collection as follows.
 
 1. Start the local PostgreSQL and FastAPI services after applying migrations
-   through revision `0005`. Use an isolated test database if you want to keep
+   through revision `0008`. Use an isolated test database if you want to keep
    the synthetic incidents out of your demo history. The collection creates one
    incident per run, so it works against an empty migrated database without seeding.
 2. In Postman Desktop, select **Import** and import the

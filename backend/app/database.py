@@ -10,6 +10,9 @@ class Settings(BaseSettings):
     local_viewer_token: str = ""
     local_analyst_token: str = ""
     local_approver_token: str = ""
+    local_incident_commander_token: str = ""
+    local_problem_coordinator_token: str = ""
+    local_second_coordinator_token: str = ""
     model_config = SettingsConfigDict(
         env_file=Path(__file__).resolve().parents[2] / ".env",
         extra="ignore",

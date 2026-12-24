@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, ForeignKeyConstraint, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import Date, DateTime, ForeignKey, ForeignKeyConstraint, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -60,6 +60,31 @@ class ActionItem(Base):
     action: Mapped[str] = mapped_column(Text)
     owner: Mapped[str] = mapped_column(String(100))
     status: Mapped[str] = mapped_column(String(10))
+
+
+class CorrectiveAction(Base):
+    __tablename__ = "corrective_actions"
+
+    id: Mapped[int] = mapped_column(ForeignKey("postmortem_action_items.id", ondelete="CASCADE"), primary_key=True)
+    snapshot: Mapped[ActionItem] = relationship(lazy="joined")
+    owner: Mapped[str] = mapped_column(String(100))
+    due_date = mapped_column(Date, nullable=True)
+    status: Mapped[str] = mapped_column(String(30))
+    version: Mapped[int]
+    events: Mapped[list["ActionEvent"]] = relationship(order_by="ActionEvent.version", cascade="all, delete-orphan")
+
+
+class ActionEvent(Base):
+    __tablename__ = "action_events"
+
+    action_id: Mapped[int] = mapped_column(ForeignKey("corrective_actions.id", ondelete="CASCADE"), primary_key=True)
+    version: Mapped[int] = mapped_column(primary_key=True)
+    actor: Mapped[str] = mapped_column(String(100))
+    status: Mapped[str] = mapped_column(String(30))
+    owner: Mapped[str] = mapped_column(String(100))
+    due_date = mapped_column(Date, nullable=True)
+    note: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class RecoveryEvidence(Base):

@@ -7,11 +7,12 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
-from .auth import LocalRole, local_role, require_analyst, require_approver
+from .actions import record_event, router as actions_router
+from .auth import Principal, require_closer, LocalRole, local_role, require_analyst, require_approver
 from .database import get_db
-from .models import ActionItem, AuditEvent, Evidence, Incident, LifecycleEvent, Postmortem, RecoveryEvidence
+from .models import ActionItem, CorrectiveAction, AuditEvent, Evidence, Incident, LifecycleEvent, Postmortem, RecoveryEvidence
 from .schemas import (
-    AssignIncident, AuditEventOut, CloseIncident, IncidentCreate, IncidentOut, IncidentVersion,
+    AssignIncident, AuditEventOut, SubmitPostmortem, IncidentCreate, IncidentOut, IncidentVersion,
     PatchIncident, Recommendation, RecommendationVersion, RecoveryReport, RecoveryVerification,
     RemediationOutcome, ReplaceIncident, ReviewIn, SubmitRecommendation,
 )
@@ -27,6 +28,7 @@ DEMO_RECOMMENDATION = Recommendation(
 
 
 app = FastAPI(title="Incident Management API", version="0.1.0")
+app.include_router(actions_router)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
@@ -204,6 +206,7 @@ def transition_incident(
     from_status: str,
     to_status: str,
     invalid_state_detail: str,
+    actor: str = "local-analyst",
     team: str | None = None,
     recommendation: Recommendation | None = None,
 ) -> IncidentOut:
@@ -237,7 +240,7 @@ def transition_incident(
         from_status=from_status,
         to_status=to_status,
         assigned_team=updated.assigned_team,
-        actor="local-analyst",
+        actor=actor,
     ))
     incident = db.scalars(incident_query().where(Incident.id == updated.id)).one()
     db.commit()
@@ -480,22 +483,14 @@ def review_incident(incident_id: UUID, review: ReviewIn, db: Session = Depends(g
     return event
 
 
-@app.post(
-    "/api/v1/incidents/{incident_id}/close",
-    response_model=IncidentOut,
-    dependencies=[Depends(require_analyst)],
-)
-def close_incident(incident_id: UUID, payload: CloseIncident, db: Session = Depends(get_db)) -> IncidentOut:
-    incident = lock_incident(db, incident_id, payload.expected_version)
-    if incident.status != "RESOLVED" or incident.postmortem is not None:
-        raise HTTPException(status_code=409, detail="Only a resolved incident without a postmortem can close")
-
-    data = payload.postmortem
+def require_resolution(db: Session, incident: Incident, report_id: UUID) -> None:
+    if incident.status != "RESOLVED":
+        raise HTTPException(409, "A resolved incident is required")
     reports = incident.recovery_evidence
     verification = reports[-1] if reports else None
     if (
         verification is None
-        or verification.report_id != data.verification_report_id
+        or verification.report_id != report_id
         or verification.kind != "recovery_verification"
         or verification.result != "passed"
         or not recovery_passed(verification.details.get("status_codes", []))
@@ -510,13 +505,42 @@ def close_incident(incident_id: UUID, payload: CloseIncident, db: Session = Depe
     ):
         raise HTTPException(status_code=409, detail="Successful remediation for this recommendation is required")
 
-    incident.postmortem = Postmortem(
-        **data.model_dump(exclude={"actions"}),
-        actor="local-analyst",
-        actions=[ActionItem(**item.model_dump()) for item in data.actions],
-    )
+
+@app.post("/api/v1/incidents/{incident_id}/postmortem", dependencies=[Depends(require_analyst)])
+def submit_postmortem(incident_id: UUID, payload: SubmitPostmortem, db: Session = Depends(get_db)) -> IncidentOut:
+    incident = lock_incident(db, incident_id, payload.expected_version)
+    data = payload.postmortem
+    require_resolution(db, incident, data.verification_report_id)
+    if incident.postmortem is not None:
+        raise HTTPException(409, "Postmortem already submitted")
+
+    incident.postmortem = Postmortem(**data.model_dump(exclude={"actions"}), actor="local-analyst")
+    for action in data.actions:
+        snapshot = ActionItem(action=action.action, owner=action.owner, status="OPEN")
+        incident.postmortem.actions.append(snapshot)
+        item = CorrectiveAction(
+            snapshot=snapshot, owner=action.owner, due_date=action.due_date, version=1, status="OPEN",
+        )
+        record_event(item, "local-analyst", "Created from postmortem")
+        db.add(item)
+    incident.version += 1
+    db.flush()
+    result = serialize(incident)
+    db.commit()
+    return result
+
+
+@app.post("/api/v1/incidents/{incident_id}/close")
+def close_incident(
+    incident_id: UUID, payload: IncidentVersion, user: Principal = Depends(require_closer),
+    db: Session = Depends(get_db),
+) -> IncidentOut:
+    incident = lock_incident(db, incident_id, payload.expected_version)
+    if not incident.postmortem or not incident.postmortem.actions:
+        raise HTTPException(409, "A postmortem with corrective actions is required")
+    require_resolution(db, incident, incident.postmortem.verification_report_id)
     return transition_incident(
-        db, incident_id, payload.expected_version,
+        db, incident_id, payload.expected_version, actor=user.actor,
         from_status="RESOLVED", to_status="CLOSED",
         invalid_state_detail="Only a resolved incident can close",
     )

@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -101,31 +101,88 @@ class RecoveryEvidenceOut(BaseModel):
 PostmortemText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
 
 
-class CorrectiveAction(BaseModel):
-    model_config = ConfigDict(extra="forbid", from_attributes=True)
+ActionOwner = Literal["local-analyst", "local-coordinator", "local-coordinator-2"]
+ActionStatus = Literal["OPEN", "IN_PROGRESS", "PENDING_VERIFICATION", "CLOSED"]
+
+
+class NewAction(BaseModel):
+    model_config = ConfigDict(extra="forbid")
 
     action: PostmortemText
-    owner: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
-    status: Literal["OPEN", "DONE"]
+    owner: ActionOwner
+    due_date: date
 
 
-class PostmortemData(BaseModel):
+class ActionSnapshot(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    action: str
+    owner: str
+    status: str
+
+
+class PostmortemFields(BaseModel):
     model_config = ConfigDict(extra="forbid", from_attributes=True)
 
     verification_report_id: UUID
     impact: PostmortemText
     root_cause: PostmortemText
     resolution: PostmortemText
-    actions: list[CorrectiveAction] = Field(min_length=1, max_length=20)
 
 
-class CloseIncident(IncidentVersion):
+class PostmortemData(PostmortemFields):
+    actions: list[NewAction] = Field(min_length=1, max_length=20)
+
+
+class SubmitPostmortem(IncidentVersion):
     postmortem: PostmortemData
 
 
-class PostmortemOut(PostmortemData):
+class PostmortemOut(PostmortemFields):
+    actions: list[ActionSnapshot]
     actor: str
     created_at: datetime
+
+
+class AssignAction(IncidentVersion):
+    owner: ActionOwner
+    due_date: date
+
+
+class SubmitAction(IncidentVersion):
+    evidence: PostmortemText
+
+
+class VerifyAction(IncidentVersion):
+    decision: Literal["accepted", "rejected"]
+    note: PostmortemText
+
+
+class ActionEventOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    version: int
+    actor: str
+    status: ActionStatus
+    owner: str
+    due_date: date | None
+    note: str
+    created_at: datetime
+
+
+class ActionOut(BaseModel):
+    id: int
+    incident_id: UUID
+    action: str
+    owner: str
+    due_date: date | None
+    status: ActionStatus
+    version: int
+    completion_evidence: str | None
+    verified_by: str | None
+    verified_at: datetime | None
+    events: list[ActionEventOut]
 
 
 class IncidentOut(BaseModel):
