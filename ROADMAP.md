@@ -15,12 +15,56 @@ Keep the core runnable locally with synthetic data and no Power Platform depende
 | Epic 6 | Workflow constraints, modular routers, migration tests and CI checks |
 | Epic 7 | Classification, priority, team routing, Cyber/SOC and on-demand SLA escalation |
 
-## Epic 8 — React operations portal
+## Epic 8 — Workflow integrity and hardening
+
+Work in this order. See [known limitations](PROJECT_STATUS.md#known-limitations)
+for the current impact of each issue.
+
+1. [#9](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/9) Bind local PostgreSQL to loopback and prevent tests from using the demo database.
+2. [#15](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/15) Reject malformed input and extreme dates with 422 before they can break incident reads.
+3. [#10](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/10) Use authenticated actors throughout the workflow and prevent self-review.
+4. [#11](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/11) Let callers commit each transition and related writes in one transaction.
+5. [#12](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/12) Allow an authorized return from `ESCALATED` to `INVESTIGATING`.
+6. [#13](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/13) Preserve routing history across reclassification and validate manual teams.
+7. [#14](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/14) Record creation, edits and archiving with actor and change history.
+8. [#19](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/19) Bound database waits and add a readiness check.
+9. [#20](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/20) Correlate structured request and error logs by request ID.
+10. [#18](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/18) Audit Python dependencies and run the Postman smoke collection in CI.
+
+### Approved decisions pending implementation
+
+Keith approved the following on 2026-12-24. Record the decisions in
+[ADRs](docs/decisions.md) with their respective implementation PRs.
+
+- **[#10](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/10) — Gate 1 design approved.** Use the authenticated actor and role set
+  for writes. Return `actor` and `roles` from `/api/local/me` and update React
+  together. Keep local accounts single-role. Store `recommendation_author`
+  with the active submission and copy it to the decision audit record.
+  Check conflicts (409) before denying both self-approval and self-rejection
+  (403). Never infer missing historical authors. Unknown-author submissions
+  may be rejected and resubmitted, but approval returns 409. Existing
+  approvals remain valid.
+- **[#12](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/12) — Only the Incident Commander may resume an escalated incident.**
+  Require the expected version and a nonblank reason. Clear the active
+  recommendation and author, preserve history and require a new submission
+  and approval before remediation can restart.
+- **[#13](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/13) — Only analysts may reclassify, with a required reason.** Limit this
+  to `ASSIGNED` and `INVESTIGATING` with the expected version. Preserve each
+  routing decision and the original SLA start time. Update ADR 005 and
+  define how changed deadlines affect existing escalations.
+
+Gate 1 design review is recommended for [#12](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/12) and [#13](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/13). Neither role decision
+grants new permissions in the current application.
+
+## Epic 9 — React operations portal
+
+Start with [#16](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/16), the incident queue and detail view. Then rewrite the README
+front page in [#17](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/17) using screenshots and a walkthrough of the working portal.
 
 **Proposed outcome.** An operator can find incidents beyond the latest one,
 understand their urgency and see which work remains after recovery.
 Start with FR-17 operational reporting, using FR-07 SLA data, FR-11 reviews,
-FR-16 history and FR-18 follow-ups. Preserve [ADRs 001–005](docs/decisions.md).
+FR-16 history and FR-18 follow-ups. Follow the [accepted decisions](docs/decisions.md) in force after Epic 8.
 
 - Show an incident queue with priority, state, team and SLA indicators.
   Support filtering, pagination and opening a specific record.
@@ -40,15 +84,15 @@ FR-16 history and FR-18 follow-ups. Preserve [ADRs 001–005](docs/decisions.md)
 
 | Epic | Outcome |
 | --- | --- |
-| 9 | Persist pending events and process them with retry and duplicate protection |
-| 10 | Schedule SLA checks, simulate notifications and expose failed workflow recovery |
-| 11 | Ingest and correlate synthetic alerts, preserving links between related incidents |
-| 12 | Retrieve versioned runbooks with traceable sources |
-| 13 | Investigate synthetic evidence with bounded AI assistance |
-| 14 | Produce structured recommendations with evidence and an abstention path |
-| 15 | Review AI security and governance before granting tool access or introducing controlled simulator execution |
-| 16 | Evaluate quality, safety, failures and cost on held-out scenarios |
-| 17–21 | Plan Entra identity, Azure infrastructure, messaging and workflows, observability, resilience and portfolio release |
+| 10 | Persist pending events and process them with retry and duplicate protection |
+| 11 | Schedule SLA checks, simulate notifications and expose failed workflow recovery |
+| 12 | Ingest and correlate synthetic alerts, preserving links between related incidents |
+| 13 | Retrieve versioned runbooks with traceable sources |
+| 14 | Investigate synthetic evidence with bounded AI assistance |
+| 15 | Produce structured recommendations with evidence and an abstention path |
+| 16 | Review AI security and governance before granting tool access or introducing controlled simulator execution |
+| 17 | Evaluate quality, safety, failures and cost on held-out scenarios |
+| 18–22 | Plan Entra identity, Azure infrastructure, messaging and workflows, observability, resilience and portfolio release |
 
 Apply the [design review requirements](AGENTS.md#gate-1-design-review) before
 sensitive changes, including any earlier agent tool access. An epic number
