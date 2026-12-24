@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Date, DateTime, ForeignKey, ForeignKeyConstraint, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import CheckConstraint, Date, DateTime, ForeignKey, ForeignKeyConstraint, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -10,6 +10,12 @@ from .database import Base
 
 class Incident(Base):
     __tablename__ = "incidents"
+    __table_args__ = (
+        CheckConstraint("""
+            status IN ('NEW', 'ASSIGNED', 'INVESTIGATING', 'AWAITING_APPROVAL',
+                       'REMEDIATING', 'VERIFYING', 'RESOLVED', 'ESCALATED', 'CLOSED')
+        """, name="ck_incident_status"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     title: Mapped[str] = mapped_column(String(200))
@@ -54,6 +60,9 @@ class Postmortem(Base):
 
 class ActionItem(Base):
     __tablename__ = "postmortem_action_items"
+    __table_args__ = (
+        CheckConstraint("status IN ('OPEN', 'DONE')", name="ck_snapshot_status"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     incident_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("postmortems.incident_id", ondelete="CASCADE"))
@@ -64,6 +73,9 @@ class ActionItem(Base):
 
 class CorrectiveAction(Base):
     __tablename__ = "corrective_actions"
+    __table_args__ = (
+        CheckConstraint("status IN ('OPEN', 'IN_PROGRESS', 'PENDING_VERIFICATION', 'CLOSED')", name="ck_action_status"),
+    )
 
     id: Mapped[int] = mapped_column(ForeignKey("postmortem_action_items.id", ondelete="CASCADE"), primary_key=True)
     snapshot: Mapped[ActionItem] = relationship(lazy="joined")
@@ -76,6 +88,9 @@ class CorrectiveAction(Base):
 
 class ActionEvent(Base):
     __tablename__ = "action_events"
+    __table_args__ = (
+        CheckConstraint("status IN ('OPEN', 'IN_PROGRESS', 'PENDING_VERIFICATION', 'CLOSED')", name="ck_action_event_status"),
+    )
 
     action_id: Mapped[int] = mapped_column(ForeignKey("corrective_actions.id", ondelete="CASCADE"), primary_key=True)
     version: Mapped[int] = mapped_column(primary_key=True)
@@ -90,6 +105,10 @@ class ActionEvent(Base):
 class RecoveryEvidence(Base):
     __tablename__ = "recovery_evidence"
     __table_args__ = (
+        CheckConstraint("""
+            (kind = 'remediation_outcome' AND result IN ('succeeded', 'failed')) OR
+            (kind = 'recovery_verification' AND result IN ('passed', 'failed', 'inconclusive'))
+        """, name="ck_recovery_result"),
         UniqueConstraint("incident_id", "report_id", name="uq_recovery_evidence_incident_report"),
     )
 
@@ -106,6 +125,17 @@ class RecoveryEvidence(Base):
 
 class LifecycleEvent(Base):
     __tablename__ = "lifecycle_events"
+    __table_args__ = (
+        CheckConstraint("""
+            (from_status, to_status) IN (
+                ('NEW', 'ASSIGNED'), ('ASSIGNED', 'INVESTIGATING'),
+                ('INVESTIGATING', 'AWAITING_APPROVAL'), ('AWAITING_APPROVAL', 'INVESTIGATING'),
+                ('AWAITING_APPROVAL', 'REMEDIATING'), ('REMEDIATING', 'VERIFYING'),
+                ('REMEDIATING', 'ESCALATED'), ('VERIFYING', 'ESCALATED'),
+                ('VERIFYING', 'RESOLVED'), ('RESOLVED', 'CLOSED')
+            )
+        """, name="ck_lifecycle_transition"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     incident_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("incidents.id", ondelete="CASCADE"), index=True)
@@ -130,7 +160,10 @@ class Evidence(Base):
 
 class AuditEvent(Base):
     __tablename__ = "audit_events"
-    __table_args__ = (UniqueConstraint("recommendation_id", name="uq_audit_events_recommendation_id"),)
+    __table_args__ = (
+        CheckConstraint("decision IN ('approved', 'rejected')", name="ck_review_decision"),
+        UniqueConstraint("recommendation_id", name="uq_audit_events_recommendation_id"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     incident_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("incidents.id", ondelete="CASCADE"), index=True)

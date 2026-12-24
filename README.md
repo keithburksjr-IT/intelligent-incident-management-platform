@@ -4,6 +4,10 @@ A local workflow for synthetic HTTP 500 incidents. An analyst assigns the incide
 
 ## Architecture
 
+See the [request flow and trust boundaries](docs/architecture.md),
+[architecture decisions](docs/decisions.md) and
+[specification reference](docs/specification.md) for coverage and future scope.
+
 ```text
 React screen ──GET latest / POST review──> FastAPI ──SQLAlchemy──> PostgreSQL
                                                        │
@@ -290,12 +294,21 @@ local environment template. Update `manual_version` after each incident write.
 
 ## Verify
 
-With PostgreSQL running and dependencies installed:
+Use a disposable PostgreSQL database with a role that can create schemas.
+Set `DATABASE_URL` for that database, activate the Python environment and
+use Node 24. From the repository root run the same checks as CI.
 
 ```bash
-cd backend && ../.venv/bin/pytest -q && cd ..
-cd frontend && npm run build && cd ..
+python -m alembic -c backend/alembic.ini upgrade head
+python -m alembic -c backend/alembic.ini check
+(cd backend && python -m pytest -q)
+(cd frontend && npm ci && npm audit --audit-level=high && npm run build)
 ```
+
+Migration `0009` validates historical workflow values. It stops on unknown
+values and leaves the existing data intact. See [ADR 003](docs/decisions.md)
+for rollback and investigation guidance. Migration tests exercise historical
+snapshots and failed upgrades inside separate temporary schemas.
 
 The review integration test checks PostgreSQL after denied submissions and
 verifies that a fresh GET returns each accepted decision with its exact
@@ -318,7 +331,7 @@ into that collection's `edit_incident_id` and `edit_version` variables. Set
 For an automated check, run the smoke-test collection as follows.
 
 1. Start the local PostgreSQL and FastAPI services after applying migrations
-   through revision `0008`. Use an isolated test database if you want to keep
+   through revision `0009`. Use an isolated test database if you want to keep
    the synthetic incidents out of your demo history. The collection creates one
    incident per run, so it works against an empty migrated database without seeding.
 2. In Postman Desktop, select **Import** and import the
@@ -350,8 +363,9 @@ decision coverage.
 
 GitHub Actions runs two independent jobs on pushes and pull requests. The API
 job starts a disposable PostgreSQL 16 service, applies Alembic migrations to
-the empty database, and runs pytest. The frontend job installs dependencies
-from the lockfile with `npm ci` and builds React. The workflow uses Python 3.14
+the empty database, checks for schema drift and runs pytest. The frontend
+job installs dependencies from the lockfile with `npm ci`, runs `npm audit`
+with a high-severity failure threshold and builds React. CI uses Python 3.14
 and Node 24, and requires no repository secrets.
 
 ## Intentionally deferred

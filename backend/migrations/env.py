@@ -1,4 +1,5 @@
 import sys
+from contextlib import nullcontext
 from pathlib import Path
 
 from alembic import context
@@ -14,7 +15,9 @@ if context.is_offline_mode():
     with context.begin_transaction():
         context.run_migrations()
 else:
-    with engine.connect() as connection:
+    # Migration tests supply a connection scoped to a temporary schema.
+    supplied = context.config.attributes.get("connection")
+    with (nullcontext(supplied) if supplied is not None else engine.connect()) as connection:
         context.configure(
             connection=connection,
             target_metadata=Base.metadata,

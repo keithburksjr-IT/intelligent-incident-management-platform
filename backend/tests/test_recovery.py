@@ -382,3 +382,38 @@ def test_duplicate_coordinator_token_fails_closed(prepared, monkeypatch):
     response = client.post(f"{path}/close", headers=COORD, json={"expected_version": saved["version"]})
     assert response.status_code == 401
     assert client.get(path, headers=VIEWER).json() == saved
+
+
+def test_competing_recovery_reports_commit_one_outcome(remediating_incident):
+    client, path, started = remediating_incident
+
+    def outcome(result):
+        return client.post(f"{path}/remediation-outcome", headers=APPROVER, json={
+            **report_for(started), "outcome": result, "note": "Competing synthetic result",
+        })
+
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        results = list(workers.map(outcome, ("succeeded", "failed")))
+    assert sorted(r.status_code for r in results) == [200, 409]
+    saved = client.get(path, headers=VIEWER).json()
+    assert saved == next(r.json() for r in results if r.status_code == 200)
+    report, = saved["recovery_evidence"]
+    expected = {"succeeded": "VERIFYING", "failed": "ESCALATED"}[report["result"]]
+    assert saved["status"] == expected
+    assert saved["version"] == started["version"] + 1
+    assert saved["lifecycle_events"][:-1] == started["lifecycle_events"]
+    assert saved["lifecycle_events"][-1]["to_status"] == expected
+    assert saved["audit_events"] == started["audit_events"]
+
+
+def test_recovery_cannot_reuse_outcome_report_id(remediating_incident):
+    client, path, started = remediating_incident
+    outcome = {**report_for(started), "outcome": "succeeded", "note": "Synthetic success"}
+    verifying = client.post(f"{path}/remediation-outcome", headers=APPROVER, json=outcome).json()
+    assert verifying["status"] == "VERIFYING"
+    replay = client.post(f"{path}/verify-recovery", headers=ANALYST, json={
+        **report_for(verifying), "report_id": outcome["report_id"],
+        "endpoint": ENDPOINT, "status_codes": [200, 200, 200],
+    })
+    assert replay.status_code == 409
+    assert client.get(path, headers=VIEWER).json() == verifying
