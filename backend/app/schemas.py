@@ -4,6 +4,8 @@ from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
+from .policy import Classification
+
 IncidentTitle = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 IncidentDescription = Annotated[str, StringConstraints(strip_whitespace=True, max_length=4000)]
 
@@ -17,6 +19,7 @@ class IncidentCreate(BaseModel):
     endpoint: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
     status_code: int = Field(ge=500, le=599, strict=True)
     observed_at: AwareDatetime
+    classification: Classification | None = None
 
 
 class IncidentVersion(BaseModel):
@@ -185,6 +188,40 @@ class ActionOut(BaseModel):
     events: list[ActionEventOut]
 
 
+class RouteIncident(IncidentVersion):
+    classification: Classification
+
+
+class SlaTarget(BaseModel):
+    due_at: datetime
+    completed_at: datetime | None
+    status: Literal["pending", "met", "breached"]
+
+
+class EscalationOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    incident_id: UUID
+    target: Literal["response", "resolution"]
+    recipient: str
+    actor: str
+    created_at: datetime
+
+
+class RoutingOut(BaseModel):
+    # Historical inputs must remain readable even when the policy changes.
+    classification: dict[str, str | None]
+    policy_version: str
+    team: str
+    priority: str
+    reason: str
+    actor: str
+    created_at: datetime
+    response: SlaTarget
+    resolution: SlaTarget
+    escalations: list[EscalationOut]
+
+
 class IncidentOut(BaseModel):
     id: UUID
     title: str
@@ -200,6 +237,7 @@ class IncidentOut(BaseModel):
     lifecycle_events: list[LifecycleEventOut]
     recovery_evidence: list[RecoveryEvidenceOut]
     postmortem: PostmortemOut | None
+    routing: RoutingOut | None
 
 
 class RecommendationVersion(IncidentVersion):

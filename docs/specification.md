@@ -18,11 +18,11 @@ does not establish readiness for external services or production.
 | --- | --- | --- |
 | FR-01 | UI, API and simulated alert ingestion | Partial. REST creation and repeatable synthetic seed |
 | FR-02 | Validate input and permissions | Request schemas and FastAPI dependencies, tested in [API tests](../backend/tests/test_api.py) |
-| FR-03 | Classify by operational category | Planned |
-| FR-04 | Calculate priority from impact and urgency | Planned |
+| FR-03 | Classify by operational category | Validated analyst inputs including Cybersecurity and AI Security |
+| FR-04 | Calculate priority from impact and urgency | Versioned matrix and security priority floor |
 | FR-05 | Detect related duplicates and link incidents | Planned. Unique request IDs only prevent exact replays |
-| FR-06 | Route to a support team | Partial. Manual analyst assignment |
-| FR-07 | Calculate SLA deadlines and escalate overdue work | Planned |
+| FR-06 | Route to a support team | Policy routing to support teams and Cyber/SOC, with legacy manual assignment |
+| FR-07 | Calculate SLA deadlines and escalate overdue work | [Local deadline tracking and on-demand escalation](routing.md) |
 | FR-08 | Investigate through authorized tools | Deferred. Evidence is synthetic |
 | FR-09 | Retrieve versioned runbooks | Partial. A fixed excerpt accompanies the demo recommendation |
 | FR-10 | Produce structured proposals supported by evidence | Partial. Analyst submits a recommendation |
@@ -38,11 +38,11 @@ does not establish readiness for external services or production.
 ## Workflows and acceptance
 
 - **WF-01** receives an alert, validates and routes it, then begins investigation.
-  The demo uses API input and manual investigation steps.
+  The demo routes classified API input and uses manual investigation steps.
 - **WF-02** binds an authorized decision to the proposal. Approval records a
   decision only. A separate request enters remediation. No code executes it.
-- **WF-03** monitors SLA deadlines and routes escalations. Recording a failure
-  as ESCALATED alone does not implement this workflow.
+- **WF-03** monitors SLA deadlines and routes escalations. The local analyst runs the sweep on demand.
+  Scheduled checks and notifications remain deferred.
 - **WF-04** verifies recovery, records the outcome and tracks follow-ups.
   See the [manual walkthrough](../README.md#manual-postman-walkthrough).
 
@@ -60,7 +60,7 @@ reproduce the scenario from the README.
 
 ## Future release boundaries
 
-The deterministic core still needs routing, SLA rules, reliable event delivery,
+The deterministic core still needs scheduled monitoring, reliable event delivery,
 queues and a simulator. Later investigation tooling must use authorized,
 schema-bound calls, cite evidence and abstain when uncertain. Execution needs
 separate authorization, target and parameter binding, expiry, replay protection,

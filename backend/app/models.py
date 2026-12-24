@@ -36,6 +36,42 @@ class Incident(Base):
         cascade="all, delete-orphan", order_by="RecoveryEvidence.id",
     )
     postmortem: Mapped["Postmortem | None"] = relationship(cascade="all, delete-orphan")
+    routing: Mapped["Routing | None"] = relationship(cascade="all, delete-orphan")
+
+
+class Routing(Base):
+    __tablename__ = "incident_routing"
+    __table_args__ = (
+        CheckConstraint("priority IN ('P1', 'P2', 'P3', 'P4')", name="ck_routing_priority"),
+        CheckConstraint("resolution_due_at > response_due_at", name="ck_routing_deadlines"),
+    )
+
+    incident_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("incidents.id", ondelete="CASCADE"), primary_key=True)
+    classification: Mapped[dict] = mapped_column(JSONB())
+    policy_version: Mapped[str] = mapped_column(String(30))
+    priority: Mapped[str] = mapped_column(String(2))
+    team: Mapped[str] = mapped_column(String(100))
+    reason: Mapped[str] = mapped_column(Text)
+    actor: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    response_due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    resolution_due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    escalations: Mapped[list["SlaEscalation"]] = relationship(
+        cascade="all, delete-orphan", order_by="SlaEscalation.target.desc()",
+    )
+
+
+class SlaEscalation(Base):
+    __tablename__ = "sla_escalations"
+    __table_args__ = (CheckConstraint("target IN ('response', 'resolution')", name="ck_sla_target"),)
+
+    incident_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("incident_routing.incident_id", ondelete="CASCADE"), primary_key=True,
+    )
+    target: Mapped[str] = mapped_column(String(20), primary_key=True)
+    recipient: Mapped[str] = mapped_column(String(100))
+    actor: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class Postmortem(Base):
