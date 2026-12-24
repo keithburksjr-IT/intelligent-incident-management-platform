@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from hmac import compare_digest
 from typing import Literal
 
@@ -6,22 +7,28 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from .database import settings
 
-LocalRole = Literal["viewer", "analyst", "approver"]
+LocalRole = Literal["viewer", "analyst", "approver", "incident_commander", "problem_coordinator"]
 bearer = HTTPBearer(auto_error=False)
 
 
-def local_role(credentials: HTTPAuthorizationCredentials | None = Depends(bearer)) -> LocalRole:
+@dataclass(frozen=True)
+class Principal:
+    actor: str
+    role: LocalRole
+
+
+def principal(credentials: HTTPAuthorizationCredentials | None = Depends(bearer)) -> Principal:
     if credentials is not None:
         token = credentials.credentials.encode()
-        configured_tokens: dict[LocalRole, str] = {
-            "viewer": settings.local_viewer_token,
-            "analyst": settings.local_analyst_token,
-            "approver": settings.local_approver_token,
+        accounts = {
+            Principal("local-viewer", "viewer"): settings.local_viewer_token,
+            Principal("local-analyst", "analyst"): settings.local_analyst_token,
+            Principal("local-approver", "approver"): settings.local_approver_token,
+            Principal("local-incident-commander", "incident_commander"): settings.local_incident_commander_token,
+            Principal("local-coordinator", "problem_coordinator"): settings.local_problem_coordinator_token,
+            Principal("local-coordinator-2", "problem_coordinator"): settings.local_second_coordinator_token,
         }
-        matches = [
-            role for role, value in configured_tokens.items()
-            if value and compare_digest(token, value.encode())
-        ]
+        matches = [user for user, value in accounts.items() if value and compare_digest(token, value.encode())]
         if len(matches) == 1:
             return matches[0]
     raise HTTPException(
@@ -29,6 +36,22 @@ def local_role(credentials: HTTPAuthorizationCredentials | None = Depends(bearer
         detail="A valid local access token is required",
         headers={"WWW-Authenticate": "Bearer"},
     )
+
+
+def local_role(user: Principal = Depends(principal)) -> LocalRole:
+    return user.role
+
+
+def require_closer(user: Principal = Depends(principal)) -> Principal:
+    if user.role not in {"incident_commander", "problem_coordinator"}:
+        raise HTTPException(403, "Incident Commander or Problem Coordinator required")
+    return user
+
+
+def require_coordinator(user: Principal = Depends(principal)) -> Principal:
+    if user.role != "problem_coordinator":
+        raise HTTPException(403, "Problem Coordinator required")
+    return user
 
 
 def require_approver(role: LocalRole = Depends(local_role)) -> None:

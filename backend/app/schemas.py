@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -98,6 +98,93 @@ class RecoveryEvidenceOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+PostmortemText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+
+
+ActionOwner = Literal["local-analyst", "local-coordinator", "local-coordinator-2"]
+ActionStatus = Literal["OPEN", "IN_PROGRESS", "PENDING_VERIFICATION", "CLOSED"]
+
+
+class NewAction(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    action: PostmortemText
+    owner: ActionOwner
+    due_date: date
+
+
+class ActionSnapshot(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    action: str
+    owner: str
+    status: str
+
+
+class PostmortemFields(BaseModel):
+    model_config = ConfigDict(extra="forbid", from_attributes=True)
+
+    verification_report_id: UUID
+    impact: PostmortemText
+    root_cause: PostmortemText
+    resolution: PostmortemText
+
+
+class PostmortemData(PostmortemFields):
+    actions: list[NewAction] = Field(min_length=1, max_length=20)
+
+
+class SubmitPostmortem(IncidentVersion):
+    postmortem: PostmortemData
+
+
+class PostmortemOut(PostmortemFields):
+    actions: list[ActionSnapshot]
+    actor: str
+    created_at: datetime
+
+
+class AssignAction(IncidentVersion):
+    owner: ActionOwner
+    due_date: date
+
+
+class SubmitAction(IncidentVersion):
+    evidence: PostmortemText
+
+
+class VerifyAction(IncidentVersion):
+    decision: Literal["accepted", "rejected"]
+    note: PostmortemText
+
+
+class ActionEventOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    version: int
+    actor: str
+    status: ActionStatus
+    owner: str
+    due_date: date | None
+    note: str
+    created_at: datetime
+
+
+class ActionOut(BaseModel):
+    id: int
+    incident_id: UUID
+    action: str
+    owner: str
+    due_date: date | None
+    status: ActionStatus
+    version: int
+    completion_evidence: str | None
+    verified_by: str | None
+    verified_at: datetime | None
+    events: list[ActionEventOut]
+
+
 class IncidentOut(BaseModel):
     id: UUID
     title: str
@@ -112,6 +199,7 @@ class IncidentOut(BaseModel):
     audit_events: list[AuditEventOut]
     lifecycle_events: list[LifecycleEventOut]
     recovery_evidence: list[RecoveryEvidenceOut]
+    postmortem: PostmortemOut | None
 
 
 class RecommendationVersion(IncidentVersion):

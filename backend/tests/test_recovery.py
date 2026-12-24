@@ -1,21 +1,26 @@
+from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import event
 
 from app.database import SessionLocal, settings
 from app.main import app
-from app.models import Incident
+from app.models import ActionEvent, Incident, LifecycleEvent
 
 ANALYST = {"Authorization": "Bearer test-analyst"}
 APPROVER = {"Authorization": "Bearer test-approver"}
 VIEWER = {"Authorization": "Bearer test-viewer"}
+COMMANDER = {"Authorization": "Bearer test-incident_commander"}
+COORD = {"Authorization": "Bearer test-problem_coordinator"}
+OTHER = {"Authorization": "Bearer test-second_coordinator"}
 ENDPOINT = "POST /api/checkout"
 
 
 @pytest.fixture
 def remediating_incident(monkeypatch):
-    for role in ("viewer", "analyst", "approver"):
+    for role in ("viewer", "analyst", "approver", "incident_commander", "problem_coordinator", "second_coordinator"):
         monkeypatch.setattr(settings, f"local_{role}_token", f"test-{role}")
     with TestClient(app) as client:
         created = client.post("/api/v1/incidents", headers=ANALYST, json={
@@ -164,3 +169,216 @@ def test_failed_synthetic_recovery_escalates(remediating_incident, phase):
     assert escalated["lifecycle_events"][-1]["to_status"] == "ESCALATED"
     assert escalated["audit_events"] == started["audit_events"]
     assert client.get(path, headers=VIEWER).json() == escalated
+
+
+def postmortem_body(incident):
+    return {
+        "expected_version": incident["version"],
+        "postmortem": {
+            "verification_report_id": incident["recovery_evidence"][-1]["report_id"],
+            "impact": "Synthetic checkout returned HTTP 500.",
+            "root_cause": "Invalid synthetic checkout configuration.",
+            "resolution": "Restored fixture and observed three successful responses.",
+            "actions": [
+                {"action": "Add regression test", "owner": "local-coordinator", "due_date": "2030-01-10"},
+                {"action": "Check fixture", "owner": "local-analyst", "due_date": "2030-01-12"},
+            ],
+        },
+    }
+
+
+@pytest.fixture
+def resolved_incident(remediating_incident):
+    client, path, started = remediating_incident
+    verifying = client.post(f"{path}/remediation-outcome", headers=APPROVER, json={
+        **report_for(started), "outcome": "succeeded", "note": "Synthetic fixture restored.",
+    }).json()
+    assert verifying["status"] == "VERIFYING"
+    assert client.post(f"{path}/postmortem", headers=ANALYST, json=postmortem_body(verifying)).status_code == 409
+    assert client.get(path, headers=VIEWER).json() == verifying
+    resolved = client.post(f"{path}/verify-recovery", headers=ANALYST, json={
+        **report_for(verifying), "endpoint": ENDPOINT, "status_codes": [200, 201, 204],
+    }).json()
+    assert resolved["status"] == "RESOLVED" and resolved["postmortem"] is None
+    return client, path, resolved
+
+
+def test_postmortem_denials_preserve_incident(resolved_incident):
+    client, path, resolved = resolved_incident
+    body = postmortem_body(resolved)
+    data = body["postmortem"]
+
+    def deny(headers, payload, code):
+        assert client.post(f"{path}/postmortem", headers=headers, json=payload).status_code == code
+        assert client.get(path, headers=VIEWER).json() == resolved
+
+    deny({}, body, 401)
+    for role in (VIEWER, APPROVER, COMMANDER, COORD):
+        deny(role, body, 403)
+    deny(ANALYST, {**body, "expected_version": resolved["version"] - 1}, 409)
+    deny(ANALYST, {"expected_version": resolved["version"]}, 422)
+    for report_id in (str(uuid4()), resolved["recovery_evidence"][0]["report_id"]):
+        deny(ANALYST, {**body, "postmortem": {**data, "verification_report_id": report_id}}, 409)
+    for invalid in (
+        {"impact": " "}, {"root_cause": ""}, {"resolution": " "}, {"actions": []},
+        {"actions": [{**data["actions"][0], "owner": " "}]},
+        {"actions": [{**data["actions"][0], "status": "UNKNOWN"}]},
+    ):
+        deny(ANALYST, {**body, "postmortem": {**data, **invalid}}, 422)
+
+
+@pytest.mark.parametrize("missing", ["remediation_outcome", "recovery_verification"])
+def test_resolved_label_alone_cannot_close(resolved_incident, missing):
+    client, path, resolved = resolved_incident
+    with SessionLocal() as db:
+        incident = db.get(Incident, resolved["id"])
+        db.delete(next(report for report in incident.recovery_evidence if report.kind == missing))
+        db.commit()
+    before = client.get(path, headers=VIEWER).json()
+    assert client.post(f"{path}/postmortem", headers=ANALYST, json=postmortem_body(resolved)).status_code == 409
+    assert client.get(path, headers=VIEWER).json() == before
+
+
+@pytest.fixture
+def prepared(resolved_incident):
+    client, path, resolved = resolved_incident
+    version = {"expected_version": resolved["version"]}
+    assert client.post(f"{path}/close", headers=COMMANDER, json=version).status_code == 409
+    assert client.get(path, headers=VIEWER).json() == resolved
+    body = postmortem_body(resolved)
+    response = client.post(f"{path}/postmortem", headers=ANALYST, json=body)
+    assert response.status_code == 200, response.text
+    saved = response.json()
+    assert saved["status"] == "RESOLVED" and saved["version"] == resolved["version"] + 1
+    assert saved["postmortem"]["actor"] == "local-analyst"
+    assert saved["lifecycle_events"] == resolved["lifecycle_events"]
+    assert client.post(f"{path}/postmortem", headers=ANALYST, json={
+        **body, "expected_version": saved["version"],
+    }).status_code == 409
+    assert client.get(path, headers=VIEWER).json() == saved
+    return client, path, saved
+
+
+@pytest.mark.parametrize("headers,actor", [(COMMANDER, "local-incident-commander"), (COORD, "local-coordinator")])
+def test_closure_roles_and_concurrency(prepared, headers, actor):
+    client, path, saved = prepared
+    body = {"expected_version": saved["version"]}
+
+    def close(role):
+        return client.post(f"{path}/close", headers=role, json=body)
+
+    assert close({}).status_code == 401
+    for role in (VIEWER, ANALYST, APPROVER):
+        assert close(role).status_code == 403
+    assert client.post(f"{path}/close", headers=headers, json={"expected_version": 1}).status_code == 409
+    assert client.get(path, headers=VIEWER).json() == saved
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        responses = list(workers.map(close, (headers, headers)))
+    assert sorted(r.status_code for r in responses) == [200, 409]
+    closed = next(r.json() for r in responses if r.status_code == 200)
+    event = closed["lifecycle_events"][-1]
+    assert event["actor"] == actor and event["from_status"] == "RESOLVED" and event["to_status"] == "CLOSED"
+    assert closed == {
+        **saved, "status": "CLOSED", "version": saved["version"] + 1,
+        "lifecycle_events": [*saved["lifecycle_events"], event],
+    }
+    assert client.post(f"{path}/close", headers=headers, json={"expected_version": closed["version"]}).status_code == 409
+    assert client.get(path, headers=VIEWER).json() == closed
+
+
+def test_independent_actions_and_separation_of_duties(prepared):
+    client, path, saved = prepared
+    closed = client.post(f"{path}/close", headers=COMMANDER, json={"expected_version": saved["version"]}).json()
+    assert closed["status"] == "CLOSED"
+    base = "/api/v1/corrective-actions"
+    params = {"incident_id": closed["id"], "status": "OPEN"}
+    first, second = client.get(base, params=params, headers=COMMANDER).json()
+    assert first["id"] == saved["postmortem"]["actions"][0]["id"]
+    assert first["incident_id"] == closed["id"] and first["due_date"] == "2030-01-10"
+    url = f"{base}/{first['id']}"
+
+    def read():
+        return client.get(url, headers=VIEWER).json()
+
+    def send(operation, role, version, **data):
+        return client.post(f"{url}/{operation}", headers=role, json={"expected_version": version, **data})
+
+    accept = {"decision": "accepted", "note": "Regression test passed independently."}
+    assert client.get(url).status_code == 401
+    assert send("submit", COORD, 1, evidence="Too early").status_code == 409
+    assert send("start", ANALYST, 1).status_code == 403
+    assert send("verify", OTHER, 1, **accept).status_code == 409
+    assert read() == first
+    started = send("start", COORD, 1).json()
+    assert started["status"] == "IN_PROGRESS"
+    assert send("submit", COORD, 2, evidence=" ").status_code == 422
+    assert send("submit", OTHER, 2, evidence="Wrong owner").status_code == 403
+    assert send("assign", OTHER, 2, owner="local-analyst", due_date="2030-02-02").status_code == 409
+    assert read() == started
+    pending = send("submit", COORD, 2, evidence="First run").json()
+    assert pending["completion_evidence"] == "First run"
+    assert pending["status"] == "PENDING_VERIFICATION"
+    for role in (VIEWER, ANALYST, APPROVER, COMMANDER, COORD):
+        assert send("verify", role, 3, **accept).status_code == 403
+        assert read() == pending
+    assert send("verify", COORD, 3, actor="local-coordinator-2", **accept).status_code == 422
+    assert send("verify", OTHER, 3, decision="accepted", note=" ").status_code == 422
+    assert read() == pending
+    rejected = send("verify", OTHER, 3, decision="rejected", note="Repeat with invalid input.").json()
+    assert rejected["status"] == "IN_PROGRESS" and rejected["verified_by"] is None
+    assert rejected["completion_evidence"] is None
+    assert send("verify", OTHER, 4, **accept).status_code == 409
+    retry = send("submit", COORD, 4, evidence="New test run").json()
+    assert send("verify", OTHER, 3, **accept).status_code == 409
+    assert read() == retry
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        responses = list(workers.map(lambda role: send("verify", role, 5, **accept), (OTHER, OTHER)))
+    assert sorted(r.status_code for r in responses) == [200, 409]
+    done = read()
+    assert done["status"] == "CLOSED" and done["version"] == 6
+    assert done["completion_evidence"] == "New test run"
+    assert done["verified_by"] == "local-coordinator-2" and done["verified_at"]
+    assert done["events"][:3] == pending["events"]
+    assert done["events"][3]["note"] == "Repeat with invalid input."
+    assert len(done["events"]) == 6
+    assert send("verify", OTHER, 6, **accept).status_code == 409
+    assert read() == done
+    assert client.get(base, params=params, headers=VIEWER).json() == [second]
+    assert client.get(path, headers=VIEWER).json() == closed
+
+
+def test_assignment_and_transaction_rollback(prepared):
+    client, path, saved = prepared
+    url = f"/api/v1/corrective-actions/{saved['postmortem']['actions'][1]['id']}"
+    before = client.get(url, headers=VIEWER).json()
+    body = {"expected_version": 1, "owner": "local-coordinator", "due_date": "2030-01-15"}
+    assert client.post(f"{url}/assign", headers=COMMANDER, json=body).status_code == 403
+    assert client.get(url, headers=VIEWER).json() == before
+
+    def fail_insert(mapper, connection, target):
+        raise RuntimeError("Synthetic history failure")
+
+    for model, target, role, payload in (
+        (ActionEvent, f"{url}/assign", COORD, body),
+        (LifecycleEvent, f"{path}/close", COMMANDER, {"expected_version": saved["version"]}),
+    ):
+        event.listen(model, "before_insert", fail_insert)
+        try:
+            with pytest.raises(RuntimeError, match="Synthetic history failure"):
+                client.post(target, headers=role, json=payload)
+        finally:
+            event.remove(model, "before_insert", fail_insert)
+        assert client.get(url, headers=VIEWER).json() == before
+        assert client.get(path, headers=VIEWER).json() == saved
+    updated = client.post(f"{url}/assign", headers=COORD, json=body).json()
+    assert updated["owner"] == body["owner"] and updated["version"] == 2
+    assert client.post(f"{url}/start", headers=ANALYST, json={"expected_version": 2}).status_code == 403
+
+
+def test_duplicate_coordinator_token_fails_closed(prepared, monkeypatch):
+    client, path, saved = prepared
+    monkeypatch.setattr(settings, "local_second_coordinator_token", settings.local_problem_coordinator_token)
+    assert client.get("/api/local/me", headers=COORD).status_code == 401
+    response = client.post(f"{path}/close", headers=COORD, json={"expected_version": saved["version"]})
+    assert response.status_code == 401
+    assert client.get(path, headers=VIEWER).json() == saved

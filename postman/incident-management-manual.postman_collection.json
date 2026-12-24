@@ -16,6 +16,18 @@
     {
       "key": "manual_recommendation_id",
       "value": ""
+    },
+    {
+      "key": "manual_verification_id",
+      "value": ""
+    },
+    {
+      "key": "manual_action_id",
+      "value": ""
+    },
+    {
+      "key": "manual_action_version",
+      "value": "1"
     }
   ],
   "item": [
@@ -454,6 +466,438 @@
         "body": {
           "mode": "raw",
           "raw": "{\n  \"expected_version\": {{manual_version}},\n  \"recommendation_id\": \"{{manual_recommendation_id}}\",\n  \"report_id\": \"{{$guid}}\",\n  \"endpoint\": \"POST /api/checkout\",\n  \"status_codes\": [\n    200,\n    503,\n    200\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST Close denied (missing postmortem)",
+      "request": {
+        "description": "Expect 409 before analyst submission.",
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{incident_commander_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/incidents/{{manual_incident_id}}/close",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"expected_version\": {{manual_version}}\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST Submit postmortem",
+      "request": {
+        "description": "Use the passed report ID. Copy the new incident version and first postmortem action ID. The incident remains RESOLVED.",
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{analyst_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/incidents/{{manual_incident_id}}/postmortem",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"expected_version\": {{manual_version}},\n  \"postmortem\": {\n    \"verification_report_id\": \"{{manual_verification_id}}\",\n    \"impact\": \"Synthetic checkout requests returned HTTP 500.\",\n    \"root_cause\": \"Invalid checkout fixture.\",\n    \"resolution\": \"Restored fixture and verified three successful responses.\",\n    \"actions\": [\n      {\n        \"action\": \"Add regression tests\",\n        \"owner\": \"local-coordinator\",\n        \"due_date\": \"2030-01-10\"\n      },\n      {\n        \"action\": \"Review fixture validation\",\n        \"owner\": \"local-analyst\",\n        \"due_date\": \"2030-01-12\"\n      }\n    ]\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST Close denied (analyst)",
+      "request": {
+        "description": "Expect 403. Only commanders and coordinators can close incidents.",
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{analyst_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/incidents/{{manual_incident_id}}/close",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"expected_version\": {{manual_version}}\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST Close incident",
+      "request": {
+        "description": "Commander closes the incident. Actions remain open.",
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{incident_commander_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/incidents/{{manual_incident_id}}/close",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"expected_version\": {{manual_version}}\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST Close incident (coordinator alternative)",
+      "request": {
+        "description": "Use instead of commander closure on a resolved incident with a postmortem.",
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{problem_coordinator_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/incidents/{{manual_incident_id}}/close",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"expected_version\": {{manual_version}}\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "GET List corrective actions",
+      "request": {
+        "description": "Remove incident_id to see all work or append &status=OPEN.",
+        "method": "GET",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{viewer_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/corrective-actions?incident_id={{manual_incident_id}}"
+      }
+    },
+    {
+      "name": "GET Get corrective action",
+      "request": {
+        "description": "Use the action version for writes. Inspect history and verification details.",
+        "method": "GET",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{viewer_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/corrective-actions/{{manual_action_id}}"
+      }
+    },
+    {
+      "name": "POST Assign open action (optional)",
+      "request": {
+        "description": "Coordinator can assign imported work or change an open assignment. Copy the returned action version.",
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{problem_coordinator_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/corrective-actions/{{manual_action_id}}/assign",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"expected_version\": {{manual_action_version}},\n  \"owner\": \"local-coordinator\",\n  \"due_date\": \"2030-01-15\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST Start corrective action",
+      "request": {
+        "description": "Owner starts work. Copy the returned version into manual_action_version.",
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{problem_coordinator_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/corrective-actions/{{manual_action_id}}/start",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"expected_version\": {{manual_action_version}}\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST Submit completion evidence",
+      "request": {
+        "description": "Owner submits evidence. Edit the evidence before resubmitting after rejection.",
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{problem_coordinator_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/corrective-actions/{{manual_action_id}}/submit",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"expected_version\": {{manual_action_version}},\n  \"evidence\": \"Synthetic regression test passed.\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST Verify denied (owner)",
+      "request": {
+        "description": "Expect 403 even though the owner is a Problem Coordinator.",
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{problem_coordinator_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/corrective-actions/{{manual_action_id}}/verify",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"expected_version\": {{manual_action_version}},\n  \"decision\": \"accepted\",\n  \"note\": \"Independently confirmed both synthetic test cases.\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST Verify denied (commander)",
+      "request": {
+        "description": "Expect 403. Incident closure authority does not grant action verification.",
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{incident_commander_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/corrective-actions/{{manual_action_id}}/verify",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"expected_version\": {{manual_action_version}},\n  \"decision\": \"accepted\",\n  \"note\": \"Independently confirmed both synthetic test cases.\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST Reject completion",
+      "request": {
+        "description": "Second coordinator requests rework. Update action version and submit revised evidence.",
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{second_coordinator_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/corrective-actions/{{manual_action_id}}/verify",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"expected_version\": {{manual_action_version}},\n  \"decision\": \"rejected\",\n  \"note\": \"Add a negative test for invalid input.\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST Accept completion",
+      "request": {
+        "description": "Second coordinator verifies the current evidence. Expect CLOSED. Replay for 409.",
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{second_coordinator_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/corrective-actions/{{manual_action_id}}/verify",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"expected_version\": {{manual_action_version}},\n  \"decision\": \"accepted\",\n  \"note\": \"Independently confirmed both synthetic test cases.\"\n}",
           "options": {
             "raw": {
               "language": "json"
