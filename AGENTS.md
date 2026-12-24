@@ -1,5 +1,14 @@
 # Working on the incident management platform
 
+## Context and token efficiency
+
+- At the start of project work, check `git status -sb`, read [PROJECT_STATUS.md](PROJECT_STATUS.md) and open the relevant section of [ROADMAP.md](ROADMAP.md). Verify the baseline against Git. These files orient the work and do not override the source-of-truth hierarchy below.
+- Prefer one focused thread per epic. Carry decisions and evidence forward through repository links and the handoff protocol. Avoid pasting prior conversations or repeating architecture already documented.
+- Search for relevant symbols and read focused sections first. Expand to callers, tests and policies when needed. Reuse verified context while the underlying files are unchanged.
+- Summarize successful checks with the command, result and relevant revision. Inspect focused failure output before retrieving full logs. Keep progress updates brief.
+- Reuse a suitable existing environment when safe. Preserve clean installs, disposable databases, full verification and review gates whenever required. Never trade test coverage for token savings.
+- Before handing off an epic, refresh project status with verified results, outstanding decisions and the next concrete action. Label unmerged work clearly. Update the roadmap only when scope, order or delivery changes. Keep detailed evidence in the PR and durable decisions in the ADRs.
+
 ## Project map
 
 - [README.md](README.md) covers local setup, the API, and the demo.
