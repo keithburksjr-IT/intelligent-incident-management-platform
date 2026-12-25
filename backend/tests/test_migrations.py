@@ -98,7 +98,10 @@ def test_historical_upgrade_checks_and_rollback(migration):
     command.upgrade(config, "0010")
     assert snapshot(db) == before
     command.upgrade(config, "head")
-    assert snapshot_without_author(db) == before
+    upgraded = snapshot_without_author(db)
+    assert upgraded["lifecycle_events"] == [(*row, None) for row in before["lifecycle_events"]]
+    upgraded["lifecycle_events"] = [row[:-1] for row in upgraded["lifecycle_events"]]
+    assert upgraded == before
 
 
 def test_invalid_history_aborts_entire_upgrade(migration):
@@ -321,3 +324,45 @@ def test_downgrade_waits_for_concurrent_author_write(table):
     finally:
         with engine.begin() as db:
             db.exec_driver_sql(f"DROP SCHEMA IF EXISTS {schema} CASCADE")
+
+
+def test_resume_migration_preserves_history_and_blocks_loss(migration):
+    config, db = migration
+    command.upgrade(config, "0011")
+    db.exec_driver_sql("""
+        INSERT INTO incidents (id, title, status, created_at, assigned_team, recommendation_id,
+                               submitted_recommendation, recommendation_author, version)
+        VALUES (gen_random_uuid(), 'Failed checkout', 'ESCALATED', now(), 'Checkout',
+                gen_random_uuid(), '{"summary":"Fixture","runbook_excerpt":"Inspect"}', 'analyst', 7);
+        INSERT INTO audit_events (incident_id, event_type, decision, note, recommendation_id,
+                                  recommendation_snapshot, recommendation_author, actor)
+        SELECT id, 'triage_reviewed', 'approved', 'Fixture', recommendation_id,
+               submitted_recommendation, recommendation_author, 'approver' FROM incidents;
+        INSERT INTO recovery_evidence (incident_id, recommendation_id, report_id, kind, result, details, actor)
+        SELECT id, recommendation_id, gen_random_uuid(), 'remediation_outcome', 'failed',
+               '{"note":"Failed"}', 'approver' FROM incidents;
+        INSERT INTO lifecycle_events (incident_id, from_status, to_status, assigned_team, actor)
+        SELECT id, 'REMEDIATING', 'ESCALATED', assigned_team, 'approver' FROM incidents;
+        SET CONSTRAINTS ALL IMMEDIATE
+    """)
+    before = snapshot(db)
+    command.upgrade(config, "0012")
+    assert snapshot(db) == {**before, "lifecycle_events": [(*row, None) for row in before["lifecycle_events"]]}
+    command.downgrade(config, "0011")
+    assert snapshot(db) == before
+    command.upgrade(config, "0012")
+    insert = text("""
+        INSERT INTO lifecycle_events (incident_id, from_status, to_status, assigned_team, actor, resume_reason)
+        SELECT id, 'ESCALATED', 'INVESTIGATING', assigned_team, 'commander', :reason FROM incidents
+    """)
+    for reason in (None, "", "  \t"):
+        with pytest.raises(IntegrityError, match="ck_lifecycle_resume_reason"), db.begin_nested():
+            db.execute(insert, {"reason": reason})
+    with pytest.raises(IntegrityError, match="ck_lifecycle_resume_reason"), db.begin_nested():
+        db.exec_driver_sql("UPDATE lifecycle_events SET resume_reason = 'Unrelated'")
+    db.execute(insert, {"reason": "Reassess"})
+    saved = snapshot(db)
+    with pytest.raises(RuntimeError, match="discard resume history"), db.begin_nested():
+        command.downgrade(config, "0011")
+    assert db.scalar(text("SELECT version_num FROM alembic_version")) == "0012"
+    assert snapshot(db) == saved

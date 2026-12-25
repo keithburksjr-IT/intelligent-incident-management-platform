@@ -4,12 +4,12 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .auth import Principal, require_analyst, require_approver
+from .auth import Principal, require_analyst, require_approver, require_commander
 from .database import get_db
 from .incident_store import lock_incident, serialize, transition_incident
 from .models import Incident, LifecycleEvent, RecoveryEvidence
 from .reviews import require_matching_approval
-from .schemas import IncidentOut, RecommendationVersion, RecoveryReport, RecoveryVerification, RemediationOutcome
+from .schemas import IncidentOut, RecommendationVersion, RecoveryReport, RecoveryVerification, RemediationOutcome, ResumeIncident
 
 router = APIRouter()
 
@@ -27,11 +27,27 @@ def start_remediation(
         raise HTTPException(status_code=409, detail="Only AWAITING_APPROVAL incidents can enter remediation")
     require_matching_approval(db, incident, payload.recommendation_id)
 
-    return transition_incident(
+    result = transition_incident(
         db, incident_id, payload.expected_version, actor=user.actor,
         from_status="AWAITING_APPROVAL", to_status="REMEDIATING",
         invalid_state_detail="Only AWAITING_APPROVAL incidents can enter remediation",
     )
+    db.commit()
+    return result
+
+
+@router.post("/api/v1/incidents/{incident_id}/resume")
+def resume_incident(
+    incident_id: UUID, payload: ResumeIncident, user: Principal = Depends(require_commander),
+    db: Session = Depends(get_db),
+) -> IncidentOut:
+    result = transition_incident(
+        db, incident_id, payload.expected_version, actor=user.actor,
+        from_status="ESCALATED", to_status="INVESTIGATING", resume_reason=payload.reason,
+        invalid_state_detail="Only ESCALATED incidents can resume investigation",
+    )
+    db.commit()
+    return result
 
 
 def lock_recovery_report(

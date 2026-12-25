@@ -92,6 +92,7 @@ def transition_incident(
     actor: str,
     team: str | None = None,
     recommendation: Recommendation | None = None,
+    resume_reason: str | None = None,
 ) -> IncidentOut:
     # Matching the state and version in the UPDATE lets only one concurrent request win.
     statement = update(Incident).where(
@@ -102,7 +103,11 @@ def transition_incident(
     ).values(status=to_status, version=Incident.version + 1)
     if team is not None:
         statement = statement.values(assigned_team=team)
-    if recommendation is not None:
+    if (from_status, to_status) == ("ESCALATED", "INVESTIGATING"):
+        statement = statement.values(
+            submitted_recommendation=None, recommendation_id=None, recommendation_author=None,
+        )
+    elif recommendation is not None:
         statement = statement.values(
             submitted_recommendation=recommendation.model_dump(),
             recommendation_id=uuid4(),
@@ -125,7 +130,7 @@ def transition_incident(
         to_status=to_status,
         assigned_team=updated.assigned_team,
         actor=actor,
+        resume_reason=resume_reason,
     ))
     incident = db.scalars(incident_query().where(Incident.id == updated.id)).one()
-    db.commit()
     return serialize(incident)

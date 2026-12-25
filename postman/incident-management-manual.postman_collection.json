@@ -475,6 +475,39 @@
       }
     },
     {
+      "name": "POST Resume investigation",
+      "request": {
+        "description": "Commander only. Resume ESCALATED, copy the new version and resubmit for a fresh approval.",
+        "method": "POST",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{incident_commander_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": "{{base_url}}/api/v1/incidents/{{manual_incident_id}}/resume",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"expected_version\": {{manual_version}},\n  \"reason\": \"Reassess failed checkout recovery\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
       "name": "POST Close denied (missing postmortem)",
       "request": {
         "description": "Expect 409 before analyst submission.",

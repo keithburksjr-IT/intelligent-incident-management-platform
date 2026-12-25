@@ -27,7 +27,7 @@ Use the project specification, *Intelligent_Incident_Management_Platform_Specifi
   - **Viewer:** none.
   - **Analyst:** create, edit, archive, and route incidents, advance the investigation, run SLA checks, verify recovery, and submit postmortems.
   - **Approver:** record review decisions, start remediation, and report its outcome.
-  - **Incident Commander:** close resolved incidents.
+  - **Incident Commander:** resume escalated investigations and close resolved incidents.
   - **Problem Coordinator:** close resolved incidents, assign corrective actions, and verify work they neither own nor submitted.
   - Analysts and Problem Coordinators can start and submit corrective actions assigned to them.
 - Require the expected version on lifecycle transitions. Check the source state and version in the update, and save the state change and lifecycle event in the same transaction. Denied, stale, and invalid transitions must leave state and history intact.

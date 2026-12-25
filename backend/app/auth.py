@@ -60,3 +60,9 @@ def require_analyst(user: Principal = Depends(principal)) -> Principal:
     if "analyst" not in user.roles:
         raise HTTPException(status_code=403, detail="This operation requires the analyst role")
     return user
+
+
+def require_commander(user: Principal = Depends(principal)) -> Principal:
+    if "incident_commander" not in user.roles:
+        raise HTTPException(403, "Incident Commander required")
+    return user

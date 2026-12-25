@@ -17,14 +17,22 @@ Keep the core runnable locally with synthetic data and no Power Platform depende
 
 ## Epic 8 — Workflow integrity and hardening
 
-Work in this order. See [known limitations](PROJECT_STATUS.md#known-limitations)
-for the current impact of each issue.
+Keith approved three PRs for the remaining work on 2026-12-24. This
+sequence replaces one PR per issue. See [known limitations](PROJECT_STATUS.md#known-limitations).
+
+| Order | Pull request | Issues in delivery order |
+| --- | --- | --- |
+| 1 | Workflow core | #11 and #12, separate commits |
+| 2 | Reclassification | #13 |
+| 3 | Operations | #14, #19, #20 and #18 |
+
+### Issue details
 
 1. [#9](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/9) Bind local PostgreSQL to loopback and prevent accidental test use of the demo database. **Delivered** in [PR #25](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/pull/25).
-2. [#15](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/15) Reject malformed input and extreme dates with 422 before they can break incident reads. **Implemented** on [PR #26](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/pull/26) (CI passed; independent review and merge pending).
+2. [#15](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/15) Reject malformed input and extreme dates with 422 before they can break incident reads. **Delivered** in [PR #26](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/pull/26).
 3. [#10](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/10) Use authenticated actors throughout the workflow and prevent self-review. **Delivered** in [PR #23](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/pull/23), recorded in [ADR 006](docs/decisions.md#adr-006--bind-recommendations-and-decisions-to-authenticated-actors).
-4. [#11](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/11) Let callers commit each transition and related writes in one transaction. **Next** after #15 merges.
-5. [#12](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/12) Allow an authorized return from `ESCALATED` to `INVESTIGATING`.
+4. [#11](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/11) Let callers commit each transition and related writes in one transaction. See the [workflow core packet](docs/tasks/011-012-workflow-core.md).
+5. [#12](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/12) Only the Incident Commander can resume `ESCALATED` incidents in `INVESTIGATING`. Require a reason and fresh approval before remediation ([ADR 008](docs/decisions.md#adr-008--resume-an-escalated-investigation)).
 6. [#13](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/13) Preserve routing history across reclassification and validate manual teams.
 7. [#14](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/14) Record creation, edits and archiving with actor and change history.
 8. [#19](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/19) Bound database waits and add a readiness check.
@@ -33,20 +41,14 @@ for the current impact of each issue.
 
 ### Approved decisions pending implementation
 
-Keith approved the following on 2026-12-24. Record the decisions in
-[ADRs](docs/decisions.md) with their respective implementation PRs.
+Keith approved the following on 2026-12-24. Record it in the reclassification PR.
 
-- **[#12](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/12) — Only the Incident Commander may resume an escalated incident.**
-  Require the expected version and a nonblank reason. Clear the active
-  recommendation and author, preserve history and require a new submission
-  and approval before remediation can restart.
 - **[#13](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/13) — Only analysts may reclassify, with a required reason.** Limit this
   to `ASSIGNED` and `INVESTIGATING` with the expected version. Preserve each
   routing decision and the original SLA start time. Update ADR 005 and
   define how changed deadlines affect existing escalations.
 
-Gate 1 design review is recommended for [#12](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/12) and [#13](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/13). Neither role decision
-grants new permissions in the current application.
+Gate 1 design review is recommended for reclassification.
 
 ## Epic 9 — React operations portal
 
