@@ -2,6 +2,8 @@
 
 **Next milestone** — [Epic 8, Workflow integrity and hardening](ROADMAP.md#epic-8--workflow-integrity-and-hardening).
 The [React operations portal](ROADMAP.md#epic-9--react-operations-portal) follows in Epic 9.
+The [automation portfolio track](ROADMAP.md#automation-portfolio-track) (Apps
+Script and Power Platform) is planned and not started.
 
 **Last verified application baseline** — [PR #23](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/pull/23)
 merged into `main` at `19600c8`. [Main CI passed](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/actions/runs/51693865624).

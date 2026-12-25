@@ -126,3 +126,28 @@ condition. If any author exists, keep 0011 and roll forward with compatible
 application code. Never clear recorded authors or bypass the check to enable
 a downgrade. Future #12 must clear the author with the revoked active
 recommendation while retaining the earlier review history.
+
+## ADR 007 — Add automation portfolio demos outside the core
+
+Keith approved adding Google Apps Script and Power Platform portions on
+2026-12-24, to show enterprise workflow automation skills. Neither is
+implemented yet.
+
+Both live under `integrations/`. The core keeps running locally without
+either one. FastAPI and PostgreSQL remain the only authority for incident
+state, authorization and history.
+
+- **Apps Script reporting** reads a dated export of synthetic data. It never
+  calls a write endpoint and cannot change an incident, review or action.
+- **Gemini** may draft summary text only. Deterministic code decides what is
+  overdue or breached. Exported text is untrusted data, never instructions.
+- **Power Platform approvals** is a separate demo with its own synthetic
+  data. It does not read or write incidents, and an approval there never
+  authorizes anything in the core.
+
+Connecting either demo to the live API, or letting one write to it, needs a
+new decision and the Gate 1 design review.
+
+Scope and acceptance criteria are in the
+[Apps Script](tasks/apps-script-reporting.md) and
+[Power Platform](tasks/power-platform-approvals.md) task packets.
