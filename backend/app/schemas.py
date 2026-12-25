@@ -80,6 +80,7 @@ class AuditEventOut(BaseModel):
     decision: str
     note: str
     recommendation_id: UUID | None
+    recommendation_author: str | None
     recommendation_snapshot: Recommendation | None
     actor: str | None
     created_at: datetime
@@ -233,6 +234,7 @@ class IncidentOut(BaseModel):
     evidence: list[EvidenceOut]
     recommendation: Recommendation
     recommendation_id: UUID | None
+    recommendation_author: str | None
     audit_events: list[AuditEventOut]
     lifecycle_events: list[LifecycleEventOut]
     recovery_evidence: list[RecoveryEvidenceOut]

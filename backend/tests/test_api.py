@@ -271,7 +271,7 @@ def test_review_permissions_and_persistence(monkeypatch):
     audit_query = select(AuditEvent).where(AuditEvent.incident_id == incident_id)
     try:
         with TestClient(app) as client:
-            assert client.get("/api/local/me", headers=viewer).json() == {"role": "viewer"}
+            assert client.get("/api/local/me", headers=viewer).json() == {"actor": "local-viewer", "roles": ["viewer"]}
             assert client.post(path, json={"decision": "approved"}, headers=approver).status_code == 422
             demo = {"decision": "approved", "expected_version": 1, "recommendation_id": str(uuid4())}
             assert client.post(path, json=demo, headers=approver).status_code == 409
@@ -286,6 +286,7 @@ def test_review_permissions_and_persistence(monkeypatch):
             )
             assert awaiting.status_code == 200
             before = awaiting.json()
+            assert before["recommendation_author"] == "local-analyst"
             no_approval = client.post(start_path, headers=approver, json={
                 "expected_version": before["version"], "recommendation_id": before["recommendation_id"],
             })
@@ -317,12 +318,14 @@ def test_review_permissions_and_persistence(monkeypatch):
             assert saved["recommendation_id"] == payload["recommendation_id"]
             assert saved["recommendation_snapshot"] == recommendation
             assert saved["actor"] == "local-approver"
+            assert saved["recommendation_author"] == "local-analyst"
             assert saved["created_at"]
 
             rejected = client.get(detail, headers=viewer).json()
             assert rejected["status"] == "INVESTIGATING"
             assert rejected["version"] == 5
             assert rejected["recommendation_id"] is None
+            assert rejected["recommendation_author"] is None
             assert rejected["audit_events"] == [saved]
             assert rejected["lifecycle_events"][:-1] == before["lifecycle_events"]
             assert rejected["lifecycle_events"][-1]["to_status"] == "INVESTIGATING"

@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .auth import require_approver
+from .auth import Principal, require_approver
 from .database import get_db
 from .incident_store import lock_incident
 from .models import AuditEvent, Incident, LifecycleEvent
@@ -25,9 +25,14 @@ def require_matching_approval(db: Session, incident: Incident, recommendation_id
         AuditEvent.incident_id == incident.id,
         AuditEvent.recommendation_id == recommendation_id,
         AuditEvent.decision == "approved",
-        AuditEvent.actor == "local-approver",
     ))
-    if approval is None or approval.recommendation_snapshot != incident.submitted_recommendation:
+    if (
+        approval is None
+        or approval.recommendation_snapshot != incident.submitted_recommendation
+        or not approval.actor
+        or not approval.actor.strip()
+        or approval.actor in {incident.recommendation_author, approval.recommendation_author}
+    ):
         raise HTTPException(status_code=409, detail="An approval matching the current recommendation is required")
 
 
@@ -35,9 +40,11 @@ def require_matching_approval(db: Session, incident: Incident, recommendation_id
     "/api/incidents/{incident_id}/reviews",
     response_model=AuditEventOut,
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(require_approver)],
 )
-def review_incident(incident_id: UUID, review: ReviewIn, db: Session = Depends(get_db)) -> AuditEvent:
+def review_incident(
+    incident_id: UUID, review: ReviewIn, user: Principal = Depends(require_approver),
+    db: Session = Depends(get_db),
+) -> AuditEvent:
     # The incident lock serializes decisions with competing decisions and lifecycle writes.
     incident = lock_incident(db, incident_id, review.expected_version)
     if (
@@ -49,13 +56,19 @@ def review_incident(incident_id: UUID, review: ReviewIn, db: Session = Depends(g
     if db.scalar(select(AuditEvent.id).where(AuditEvent.recommendation_id == review.recommendation_id)) is not None:
         raise HTTPException(status_code=409, detail="Recommendation already has a decision")
 
+    if user.actor == incident.recommendation_author:
+        raise HTTPException(status_code=403, detail="Recommendation authors cannot review their own submission")
+    if review.decision == "approved" and incident.recommendation_author is None:
+        raise HTTPException(status_code=409, detail="Unknown recommendation author. Reject and resubmit before approval")
+
     event = AuditEvent(
         incident_id=incident.id,
         decision=review.decision,
         note=review.note.strip(),
         recommendation_id=incident.recommendation_id,
         recommendation_snapshot=incident.submitted_recommendation,
-        actor="local-approver",
+        recommendation_author=incident.recommendation_author,
+        actor=user.actor,
     )
     db.add(event)
     incident.version += 1
@@ -65,10 +78,11 @@ def review_incident(incident_id: UUID, review: ReviewIn, db: Session = Depends(g
             from_status="AWAITING_APPROVAL",
             to_status="INVESTIGATING",
             assigned_team=incident.assigned_team,
-            actor="local-approver",
+            actor=user.actor,
         ))
         incident.status = "INVESTIGATING"
         incident.recommendation_id = None
+        incident.recommendation_author = None
         incident.submitted_recommendation = None
     db.commit()
     db.refresh(event)

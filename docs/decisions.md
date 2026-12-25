@@ -66,3 +66,63 @@ instead of entering the recovery failure state. A local sweep locks eligible
 incidents in ID order while loading history. This is suitable for demo
 volumes. Before scheduled production use, measure contention and consider
 bounded batches and notification delivery.
+
+## ADR 006 — Bind recommendations and decisions to authenticated actors
+
+Approved by Keith on 2026-12-24 in [issue #10](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/10)
+after Gate 1 review. Supports FR-02, FR-11 and FR-16.
+
+An authenticated Principal contains an actor and a set of roles. Every
+existing local account keeps its existing actor, token and single role.
+Extra analysts, approvers and multi-role principals exist only in tests.
+FastAPI requires the appropriate role and takes all stored write actors
+from that principal. Requests cannot supply an actor. The owner list stays
+fixed, and corrective-action verification remains independent. Creation
+without classification, metadata edits and archive history belong to #14.
+
+The submission's conditional state/version update writes its snapshot,
+recommendation ID and recommendation_author together. A review locks the
+incident and checks stale version, state, identity and existing decision
+first (409). The author cannot approve or reject their own submission (403).
+A review stores the author, reviewer and exact snapshot together. Rejection
+clears the active recommendation, ID and author, and returns to investigation.
+A later submission gets a new ID and author. To start or continue remediation
+and verify resolution, the recorded approval must match the incident, ID and
+snapshot, have a nonblank approver and not be a review by the known author.
+
+Migration 0011 adds nullable author columns to incidents and audit_events
+with named checks requiring a nonblank author and a recommendation ID when
+an author is present. Historical authors remain null. Deriving authors from
+the historical lifecycle would be unsafe because those events recorded the
+same analyst and did not bind the recommendation ID. A pending submission
+with an unknown author cannot be approved (409). Reject and resubmit it.
+A bound historical approval with an unknown author continues through
+remediation, recovery, postmortem and closure. Existing history is preserved.
+
+The local account endpoint returns actor and roles in place of role.
+React displays the identity and roles, prevents self-review and makes rejection
+available for unknown-author submissions. Server authorization remains decisive.
+
+No index, new token, external identity provider or external service is
+required. Row locking and the existing conditional updates keep concurrent
+writes atomic. Tests exercise production local authentication and synthetic
+multiple principals, denied and competing reviews, and preservation of
+historical rows.
+
+Deploy the backend, migration and React contract together. Stop legacy API
+writers before applying 0011, then start the compatible backend and React
+build. Do not allow mixed-version writes during deployment. Older code can
+record decisions without the new authorship and self-review checks. It also
+clears the recommendation ID without clearing the author on rejection, which
+violates the 0011 incident check and returns 500 for a pending recommendation
+with a known author. The failed transaction leaves the recommendation and
+history unchanged. Older code accepts only the local-approver identity, so
+a decision by another approver can also block further progress after a
+code-only rollback.
+
+A coordinated downgrade to 0010 is permitted only when both tables contain
+no recorded authors. The migration locks both tables before checking this
+condition. If any author exists, keep 0011 and roll forward with compatible
+application code. Never clear recorded authors or bypass the check to enable
+a downgrade. Future #12 must clear the author with the revoked active
+recommendation while retaining the earlier review history.

@@ -2,7 +2,7 @@ from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from . import actions, closure, incidents, recovery, reviews
-from .auth import LocalRole, local_role
+from .auth import LocalRole, Principal, principal
 
 app = FastAPI(title="Incident Management API", version="0.1.0")
 for module in (actions, incidents, reviews, recovery, closure):
@@ -22,5 +22,5 @@ def health() -> dict[str, str]:
 
 
 @app.get("/api/local/me")
-def get_local_role(role: LocalRole = Depends(local_role)) -> dict[str, LocalRole]:
-    return {"role": role}
+def get_local_account(user: Principal = Depends(principal)) -> dict[str, str | list[LocalRole]]:
+    return {"actor": user.actor, "roles": sorted(user.roles)}

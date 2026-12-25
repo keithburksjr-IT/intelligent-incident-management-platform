@@ -96,8 +96,10 @@ environments or use real incident data.
 | `LOCAL_PROBLEM_COORDINATOR_TOKEN` | `local-coordinator` | Close incidents, manage actions and independently verify others' work |
 | `LOCAL_SECOND_COORDINATOR_TOKEN` | `local-coordinator-2` | Same permissions, separate identity |
 
-Tokens represent synthetic accounts. FastAPI checks identity, not the
-person holding a token. Keep the two coordinator tokens separate when
+Tokens represent synthetic accounts. Each existing account has one role.
+The server returns its authenticated actor and role list from `GET /api/local/me`
+(`actor` and `roles`). The server uses that actor for stored workflow history.
+Anyone holding a token can act as its configured account. Keep the two coordinator tokens separate when
 demonstrating independent review.
 
 Open <http://localhost:5173>. Enter a token and select **Check access** to load
@@ -117,7 +119,8 @@ API docs are at <http://localhost:8000/docs>. To stop the database, run `docker 
 
 ## Classification, routing and SLAs
 
-Apply Alembic through `0010` and refresh the
+Run `alembic -c backend/alembic.ini upgrade head` (currently revision `0011`)
+and refresh the
 [manual Postman workbench](postman/incident-management-manual.postman_collection.json).
 Use the same [local accounts](#local-access). See the
 [policy matrix and clock rules](docs/routing.md) and
@@ -229,19 +232,29 @@ The review screen continues to show the newest incident, including one created t
 `decision`, `recommendation_id`, `expected_version`, and an optional `note`.
 Use the recommendation ID and incident version from the incident response.
 The server records one decision per submission and saves the exact reviewed
-summary and runbook excerpt with the audit event. Stale versions, mismatched
-recommendation IDs, and duplicate decisions return `409` without writing history.
+summary and runbook excerpt with the audit event, including the authenticated
+reviewer and recommendation author. Stale versions, wrong states, mismatched
+recommendation IDs and duplicate decisions return `409` before the self-review
+check. An author cannot approve or reject their own recommendation (`403`).
 
 An approval increments the incident version and keeps the incident in
 `AWAITING_APPROVAL` with its approval recorded. A rejection increments the version, returns the incident
-to `INVESTIGATING`, and clears the active recommendation. The audit snapshot
-preserves the rejected text. Resubmission generates a new recommendation ID.
+to `INVESTIGATING`, and clears the active recommendation, ID and author. The audit snapshot
+preserves the rejected text and author. Resubmission generates a new recommendation ID.
 This is the local policy for the rejection path and the period between approval
 and execution, which the specification does not define.
 
 Migration `0004` gives existing submitted recommendations an ID. Historical
-review rows remain visible with no recommendation binding. The synthetic
-approver credential is recorded as `local-approver`.
+review rows remain visible with no recommendation binding. Migration `0011`
+adds nullable `recommendation_author` columns to `incidents` and `audit_events`,
+which the incident and review responses expose. Existing authors stay unknown. A pending unknown-author submission
+can be rejected, but cannot be approved (`409`) until an analyst resubmits it.
+Previously recorded bound approvals with unknown authors remain usable. See
+[ADR 006](docs/decisions.md#adr-006--bind-recommendations-and-decisions-to-authenticated-actors)
+for the migration and rollback limits. Stop older API processes before upgrading
+to 0011, and deploy the compatible API and React build together. Once author
+history exists, recover from deployment failures by rolling forward. Older
+code cannot reject a known-author recommendation on schema 0011.
 
 `POST /api/v1/incidents/{id}/start-remediation` moves an incident from
 `AWAITING_APPROVAL` to `REMEDIATING`. Use the local approver token and send the
@@ -408,8 +421,9 @@ into that collection's `edit_incident_id` and `edit_version` variables. Set
 
 For an automated check, run the smoke-test collection as follows.
 
-1. Start the local PostgreSQL and FastAPI services after applying migrations
-   through revision `0010`. Use an isolated test database if you want to keep
+1. Start local PostgreSQL, apply migrations with
+   `alembic -c backend/alembic.ini upgrade head` (currently revision `0011`),
+   then start FastAPI. Use an isolated test database if you want to keep
    the synthetic incidents out of your demo history. The collection creates one
    incident per run, so it works against an empty migrated database without seeding.
 2. In Postman Desktop, select **Import** and import the
