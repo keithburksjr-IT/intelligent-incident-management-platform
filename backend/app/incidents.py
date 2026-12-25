@@ -40,14 +40,16 @@ def create_incident(
     try:
         db.flush()
         if payload.classification:
-            return route_new(db, incident, payload.classification, user)
+            result = route_new(db, incident, payload.classification, user)
+        else:
+            result = serialize(incident)
         db.commit()
     except IntegrityError as exc:
         db.rollback()
         if getattr(getattr(exc.orig, "diag", None), "constraint_name", None) == "ix_evidence_request_id":
             raise HTTPException(status_code=409, detail="Request ID already exists") from exc
         raise
-    return serialize(incident)
+    return result
 
 
 @router.get("/api/v1/incidents", response_model=list[IncidentOut], dependencies=[Depends(principal)])
@@ -131,13 +133,15 @@ def assign_incident(
     incident_id: UUID, assignment: AssignIncident, user: Principal = Depends(require_analyst),
     db: Session = Depends(get_db),
 ) -> IncidentOut:
-    return transition_incident(
+    result = transition_incident(
         db, incident_id, assignment.expected_version, actor=user.actor,
         from_status="NEW",
         to_status="ASSIGNED",
         invalid_state_detail="Only NEW incidents can be assigned",
         team=assignment.team,
     )
+    db.commit()
+    return result
 
 
 @router.post(
@@ -148,12 +152,14 @@ def start_investigation(
     incident_id: UUID, payload: IncidentVersion, user: Principal = Depends(require_analyst),
     db: Session = Depends(get_db),
 ) -> IncidentOut:
-    return transition_incident(
+    result = transition_incident(
         db, incident_id, payload.expected_version, actor=user.actor,
         from_status="ASSIGNED",
         to_status="INVESTIGATING",
         invalid_state_detail="Only ASSIGNED incidents can enter investigation",
     )
+    db.commit()
+    return result
 
 
 @router.post(
@@ -164,13 +170,15 @@ def submit_for_approval(
     incident_id: UUID, payload: SubmitRecommendation, user: Principal = Depends(require_analyst),
     db: Session = Depends(get_db),
 ) -> IncidentOut:
-    return transition_incident(
+    result = transition_incident(
         db, incident_id, payload.expected_version, actor=user.actor,
         from_status="INVESTIGATING",
         to_status="AWAITING_APPROVAL",
         invalid_state_detail="Only INVESTIGATING incidents can be submitted for approval",
         recommendation=payload.recommendation,
     )
+    db.commit()
+    return result
 
 
 @router.get("/api/v1/routing-policy", dependencies=[Depends(principal)])
@@ -201,7 +209,9 @@ def route_incident(
     db: Session = Depends(get_db),
 ) -> IncidentOut:
     incident = lock_incident(db, incident_id, payload.expected_version)
-    return route_new(db, incident, payload.classification, user)
+    result = route_new(db, incident, payload.classification, user)
+    db.commit()
+    return result
 
 
 @router.post("/api/v1/sla/check")

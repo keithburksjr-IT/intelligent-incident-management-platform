@@ -127,5 +127,4 @@ def transition_incident(
         actor=actor,
     ))
     incident = db.scalars(incident_query().where(Incident.id == updated.id)).one()
-    db.commit()
     return serialize(incident)

@@ -27,11 +27,13 @@ def start_remediation(
         raise HTTPException(status_code=409, detail="Only AWAITING_APPROVAL incidents can enter remediation")
     require_matching_approval(db, incident, payload.recommendation_id)
 
-    return transition_incident(
+    result = transition_incident(
         db, incident_id, payload.expected_version, actor=user.actor,
         from_status="AWAITING_APPROVAL", to_status="REMEDIATING",
         invalid_state_detail="Only AWAITING_APPROVAL incidents can enter remediation",
     )
+    db.commit()
+    return result
 
 
 def lock_recovery_report(
