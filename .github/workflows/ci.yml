@@ -38,6 +38,19 @@ jobs:
           python-version: "3.14"
       - name: Install API dependencies
         run: python -m pip install -r backend/requirements.txt
+      - name: Check demo database isolation
+        run: |
+          docker compose up -d --wait db
+          docker compose port db 5432
+          test "$(docker port "$(docker compose ps -q db)" 5432/tcp)" = "127.0.0.1:55432"
+          docker compose down
+          cp .env.example .env
+          trap 'rm -f "$GITHUB_WORKSPACE/.env"' EXIT
+          cd backend
+          result=0
+          output=$(env -u DATABASE_URL python -m pytest -q --collect-only 2>&1) || result=$?
+          test "$result" -eq 4
+          grep -F "Export DATABASE_URL" <<< "$output"
       - name: Apply database migrations
         run: python -m alembic -c backend/alembic.ini upgrade head
       - name: Check for schema drift

@@ -29,13 +29,24 @@ Use [local setup](README.md#local-setup) and the [routing walkthrough](README.md
 to reproduce the demo. Keep synthetic accounts separate. No live detection,
 automatic scheduler, AI calls, cloud deployment or remediation executor is active.
 
+## Epic 8 progress
+
+[#9](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/9) is **delivered on the [PR #25](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/pull/25) branch**, pending merge.
+Compose binds PostgreSQL to `127.0.0.1:55432` and pytest requires an
+explicit, nonblank process `DATABASE_URL`. [CI](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/actions/runs/51695405838) passed on `186bd4f`,
+including the live port check, migration checks and API tests.
+The [independent review](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/pull/25#issuecomment-8051189066) verified that the existing volume retained its data.
+
+After merge, rerun `docker compose up -d --wait db` to apply the new
+binding to an existing demo container. An explicitly exported demo URL
+can still be used by pytest.
+
 ## Known limitations
 
-All issues below are open and listed in delivery order.
+Remaining issues are listed in delivery order, assuming PR #25 merges.
 
 | Epic 8 | Current limitation |
 | --- | --- |
-| [#9](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/9) | Compose exposes PostgreSQL on all interfaces. Tests can fall back to the demo database. |
 | [#15](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/15) | A single extreme `observed_at` value can make both list and latest-incident reads return 500 for everyone. Malformed input can also trigger 500s. |
 | [#11](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/11) | `transition_incident` commits internally, so callers cannot atomically combine it with other writes. |
 | [#12](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/12) | `ESCALATED` is a dead end. Failed remediation or verification leaves no path to retry or closure. |
@@ -52,8 +63,9 @@ lacks screenshots. Its rewrite follows in [#17](https://github.com/keithburksjr-
 
 ## Next handoff
 
-Start with [AGENTS.md](AGENTS.md) and [#9](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/9). Verify loopback binding and test
-database isolation before reproducing [#15](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/15) on a disposable database.
+After PR #25 merges, start with [AGENTS.md](AGENTS.md) and [#15](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/15).
+Reproduce the extreme-date and malformed-input failures on a disposable
+database before implementing the fix.
 The [approved decisions](ROADMAP.md#approved-decisions-pending-implementation)
 for [#12](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/12) (Commander-only resume) and
 [#13](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/13) (analyst reclassification with a reason) remain unimplemented.
