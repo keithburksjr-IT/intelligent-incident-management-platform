@@ -44,6 +44,16 @@ people, and rebuilding the React screens.
 - Export only the synthetic demo database. Read the snapshot before it is
   uploaded or made public.
 
+## Run logging and alerts
+
+- Each import and digest run records its start and end time, result, snapshot
+  date and row counts in a run log sheet. The web app does not show this log.
+- A failed run emails the script owner with the step and the error. A Gemini
+  failure that falls back to figures only is logged as such.
+- A trigger that never fires raises no error. A separate daily check alerts the
+  owner when the last successful digest is older than its schedule allows.
+- Logs and alerts never contain tokens, keys or incident free text.
+
 ## Acceptance and verification
 
 - Tests cover pagination, the field allowlist and both rules above, including
@@ -53,6 +63,9 @@ people, and rebuilding the React screens.
   text, and the latter does not alter the figures.
 - A signed-out browser can view the web app and can change nothing.
 - The README gives setup steps and links the demo and a 60–90 second video.
+- A forced import failure and a forced digest failure each appear in the run
+  log and send one alert. A missed digest is reported by the daily check.
+- The README says how to find out why a run failed.
 
 ## Failure and rollback
 
