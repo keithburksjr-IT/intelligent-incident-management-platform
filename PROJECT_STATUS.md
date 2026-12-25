@@ -42,11 +42,10 @@ binding to an existing demo container. An explicitly exported demo URL
 can still be used by pytest.
 
 [#15](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/15)
-is implemented on `fix/15-validate-input`, pending verification and review;
-it is not merged. The [task packet](docs/tasks/015-input-validation.md)
+is implemented on the [PR #26](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/pull/26) branch, pending independent review and merge. The [task packet](docs/tasks/015-input-validation.md)
 records the input boundaries. [Baseline CI](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/actions/runs/51698869760)
 on the regression-only commit reproduced the defects (57 failed, 71 passed).
-The full PR verification is recorded on the pull request.
+The implementation at `7d88d94` passed [PR CI](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/actions/runs/51699403399): 224 API tests on disposable PostgreSQL 16, Alembic upgrade through 0011 and drift check, Node 24 clean install, audit (0 vulnerabilities) and build. Desktop Postman and manual browser verification remain outstanding.
 
 ## Known limitations
 
@@ -70,7 +69,7 @@ lacks screenshots. Its rewrite follows in [#17](https://github.com/keithburksjr-
 
 ## Next handoff
 
-Complete independent review and verification of [#15](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/15)
+Complete independent review of [#15](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/15)
 before merging it. Only after merge, start [#11](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/11)
 on its own branch.
 The [approved decisions](ROADMAP.md#approved-decisions-pending-implementation)
