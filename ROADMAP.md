@@ -22,7 +22,7 @@ for the current impact of each issue.
 
 1. [#9](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/9) Bind local PostgreSQL to loopback and prevent tests from using the demo database.
 2. [#15](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/15) Reject malformed input and extreme dates with 422 before they can break incident reads.
-3. [#10](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/10) Use authenticated actors throughout the workflow and prevent self-review.
+3. [#10](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/10) Use authenticated actors throughout the workflow and prevent self-review. **Delivered** in [PR #23](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/pull/23), recorded in [ADR 006](docs/decisions.md#adr-006--bind-recommendations-and-decisions-to-authenticated-actors).
 4. [#11](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/11) Let callers commit each transition and related writes in one transaction.
 5. [#12](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/12) Allow an authorized return from `ESCALATED` to `INVESTIGATING`.
 6. [#13](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/13) Preserve routing history across reclassification and validate manual teams.
@@ -36,14 +36,6 @@ for the current impact of each issue.
 Keith approved the following on 2026-12-24. Record the decisions in
 [ADRs](docs/decisions.md) with their respective implementation PRs.
 
-- **[#10](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/10) — Gate 1 design approved.** Use the authenticated actor and role set
-  for writes. Return `actor` and `roles` from `/api/local/me` and update React
-  together. Keep local accounts single-role. Store `recommendation_author`
-  with the active submission and copy it to the decision audit record.
-  Check conflicts (409) before denying both self-approval and self-rejection
-  (403). Never infer missing historical authors. Unknown-author submissions
-  may be rejected and resubmitted, but approval returns 409. Existing
-  approvals remain valid.
 - **[#12](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/12) — Only the Incident Commander may resume an escalated incident.**
   Require the expected version and a nonblank reason. Clear the active
   recommendation and author, preserve history and require a new submission
@@ -60,6 +52,8 @@ grants new permissions in the current application.
 
 Start with [#16](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/16), the incident queue and detail view. Then rewrite the README
 front page in [#17](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/17) using screenshots and a walkthrough of the working portal.
+[#24](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/24) then extends the portal to the whole workflow, in separate
+pull requests. It depends on #16, #12 and #13.
 
 **Proposed outcome.** An operator can find incidents beyond the latest one,
 understand their urgency and see which work remains after recovery.
