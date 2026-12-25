@@ -5,8 +5,12 @@ The [React operations portal](ROADMAP.md#epic-9--react-operations-portal) follow
 The [automation portfolio track](ROADMAP.md#automation-portfolio-track) (Apps
 Script and Power Platform) is planned and not started.
 
-**Workflow core baseline** — The [#11 and #12 task packet](docs/tasks/011-012-workflow-core.md)
-builds on `main` at `3c56858`. Check Git and the PR for the current merge and review status.
+**Last verified application baseline** — [PR #30](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/pull/30)
+(workflow core, #11 and #12) merged into `main` at `00693a9`.
+[Main CI passed](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/actions/runs/51707871656) with 231 API tests, and the
+[independent review](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/pull/30#issuecomment-8053112047) found no code,
+security or migration defects. The [task packet](docs/tasks/011-012-workflow-core.md) records the scope.
+Check the latest branch, diff and CI before relying on this snapshot.
 
 ## What works today
 
@@ -75,8 +79,8 @@ Remaining issues are listed in delivery order.
 | [#18](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/18) | CI lacks Python dependency audits and automated Postman smoke tests. |
 
 Epic 9 starts with [#16](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/16) because React only shows the latest incident, which
-can hide pending reviews. The README still describes the first slice and
-lacks screenshots. Its rewrite follows in [#17](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/17).
+can hide pending reviews. The README lacks
+screenshots. Its front-page rewrite follows in [#17](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/17).
 [#24](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/24) then extends the portal to the whole workflow.
 
 ## Next handoff
