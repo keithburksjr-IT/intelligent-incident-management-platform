@@ -40,7 +40,11 @@ pip install -r backend/requirements.txt
 cd frontend && npm install && cd ..
 ```
 
-PostgreSQL is exposed on host port `55432` to avoid collisions with an existing local PostgreSQL installation.
+Compose publishes PostgreSQL only on IPv4 loopback. Run
+`docker compose port db 5432` and expect `127.0.0.1:55432`. Rerun
+`docker compose up -d --wait db` to apply the binding to an existing demo.
+Compose reuses the named volume. Avoid `docker compose down -v`, which
+deletes the data.
 
 For an empty database, apply the migrations from the repository root before seeding or starting the API.
 
@@ -386,8 +390,16 @@ local environment template. Update `manual_version` after each incident write.
 ## Verify
 
 Use a disposable PostgreSQL database with a role that can create schemas.
-Set `DATABASE_URL` for that database, activate the Python environment and
-use Node 24. From the repository root run the same checks as CI.
+Activate the Python environment and use Node 24. In a separate shell,
+export `DATABASE_URL` for that disposable database before running **any**
+commands below. For example, if you have created `incidents_test` on a
+separate local server with socket authentication, use
+`export DATABASE_URL='postgresql+psycopg:///incidents_test'`.
+
+Pytest refuses a missing or blank environment variable even if the root
+`.env` supplies a URL. It cannot tell whether an explicit URL is safe.
+Check the target yourself. Tests write data, and Alembic still uses demo
+settings if the variable is absent. From the repository root run
 
 ```bash
 python -m alembic -c backend/alembic.ini upgrade head
