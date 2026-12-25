@@ -346,6 +346,18 @@ def test_old_but_representable_evidence_is_readable(validation_client):
     assert_reads(client, original)
 
 
+def test_oversized_body_preserves_cors_header():
+    origin = "http://localhost:5173"
+    with TestClient(app) as client:
+        response = client.post(
+            INCIDENTS,
+            content=b"{}" + b" " * (BODY_LIMIT - 1),
+            headers={"Origin": origin, "Content-Type": "application/json"},
+        )
+    assert response.status_code == 413
+    assert response.headers.get("Access-Control-Allow-Origin") == origin
+
+
 @pytest.mark.parametrize("extra,expected", [(0, 200), (1, 413)])
 @pytest.mark.parametrize("headers", [[], [(b"content-length", b"1")]])
 def test_streamed_body_limit(extra, expected, headers):
