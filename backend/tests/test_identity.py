@@ -319,3 +319,52 @@ def test_unknown_historical_author_policy(workflow):
         db.commit()
     approved = read(client, pending)
     finish_workflow(client, approved, "analyst-2", "approver-2")
+
+
+def test_transition_routes_commit_once_and_persist(workflow, monkeypatch):
+    client, create = workflow
+    original_post = client.post
+    original_commit = SessionLocal.class_.commit
+    commits = []
+
+    def counted_commit(session):
+        original_commit(session)
+        commits.append(session)
+
+    def checked_post(url, **kwargs):
+        commits.clear()
+        response = original_post(url, **kwargs)
+        assert response.is_success, response.text
+        assert len(commits) == 1, url
+        data = response.json()
+        if "lifecycle_events" in data:
+            # GET opens a different session after the write dependency closes.
+            saved = read(client, data)
+            for key in ("version", "status", "assigned_team", "lifecycle_events", "recommendation_id"):
+                assert saved[key] == data[key], (url, key)
+        return response
+
+    with monkeypatch.context() as patch:
+        patch.setattr(SessionLocal.class_, "commit", counted_commit)
+        patch.setattr(client, "post", checked_post)
+        analyst, approver = "local-analyst", "local-approver"
+        create(classification=CLASSIFICATION)
+        post(client, create(), "route", analyst, classification=CLASSIFICATION)
+        pending = submit(client, investigating(client, create(), analyst), analyst)
+        review(client, pending, approver)
+        finish_workflow(client, read(client, pending), analyst, approver)
+
+
+def test_caller_can_roll_back_transition(workflow):
+    from app.incident_store import transition_incident
+
+    client, create = workflow
+    before = create()
+    with SessionLocal() as db:
+        changed = transition_incident(
+            db, before["id"], before["version"], from_status="NEW", to_status="ASSIGNED",
+            actor="local-analyst", team="Checkout", invalid_state_detail="Expected NEW",
+        )
+        assert changed.lifecycle_events[-1].to_status == "ASSIGNED"
+        db.rollback()
+    assert read(client, before) == before

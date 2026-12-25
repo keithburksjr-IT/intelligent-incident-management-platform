@@ -126,6 +126,7 @@ def test_create_list_and_retrieve_incident(monkeypatch):
             assert assignment_event == event
             assert investigation_event["created_at"]
             assert investigation_event == {
+                "resume_reason": None,
                 "from_status": "ASSIGNED",
                 "to_status": "INVESTIGATING",
                 "assigned_team": assigned["assigned_team"],
@@ -168,6 +169,7 @@ def test_create_list_and_retrieve_incident(monkeypatch):
             approval_event = awaiting["lifecycle_events"][-1]
             assert approval_event["created_at"]
             assert approval_event == {
+                "resume_reason": None,
                 "from_status": "INVESTIGATING",
                 "to_status": "AWAITING_APPROVAL",
                 "assigned_team": awaiting["assigned_team"],
@@ -410,6 +412,7 @@ def test_review_permissions_and_persistence(monkeypatch):
             transition = remediating["lifecycle_events"][-1]
             assert transition["created_at"]
             assert transition == {
+                "resume_reason": None,
                 "from_status": "AWAITING_APPROVAL",
                 "to_status": "REMEDIATING",
                 "assigned_team": approved["assigned_team"],

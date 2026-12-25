@@ -50,8 +50,10 @@ def close_incident(
     if not incident.postmortem or not incident.postmortem.actions:
         raise HTTPException(409, "A postmortem with corrective actions is required")
     require_resolution(db, incident, incident.postmortem.verification_report_id)
-    return transition_incident(
+    result = transition_incident(
         db, incident_id, payload.expected_version, actor=user.actor,
         from_status="RESOLVED", to_status="CLOSED",
         invalid_state_detail="Only a resolved incident can close",
     )
+    db.commit()
+    return result

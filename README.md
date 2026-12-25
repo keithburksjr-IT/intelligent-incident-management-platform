@@ -92,7 +92,7 @@ environments or use real incident data.
 | `LOCAL_VIEWER_TOKEN` | `local-viewer` | Read only |
 | `LOCAL_ANALYST_TOKEN` | `local-analyst` | Investigate, verify recovery, submit postmortems, work assigned actions |
 | `LOCAL_APPROVER_TOKEN` | `local-approver` | Review recommendations and report remediation |
-| `LOCAL_INCIDENT_COMMANDER_TOKEN` | `local-incident-commander` | Close incidents |
+| `LOCAL_INCIDENT_COMMANDER_TOKEN` | `local-incident-commander` | Resume escalated investigations and close incidents |
 | `LOCAL_PROBLEM_COORDINATOR_TOKEN` | `local-coordinator` | Close incidents, manage actions and independently verify others' work |
 | `LOCAL_SECOND_COORDINATOR_TOKEN` | `local-coordinator-2` | Same permissions, separate identity |
 
@@ -327,6 +327,19 @@ notifications for later work.
 - The incident response exposes the persisted reports as `recovery_evidence`.
   Migration `0006` creates the evidence table.
 
+### Resume an escalated investigation
+
+Only an Incident Commander can call `POST /api/v1/incidents/{id}/resume`.
+Send `expected_version` and a nonblank `reason` (up to 2,000 characters
+after trimming). The incident returns to `INVESTIGATING` with its team,
+SLA deadlines and prior evidence intact. All readers can see the actor
+and `resume_reason` in `lifecycle_events`. Other events return a null reason.
+
+The active submission, ID and author are cleared. The demo suggestion may
+still appear in `recommendation`. An analyst must submit again and an
+independent approver must approve the new ID, even for identical text.
+Migration `0012` blocks downgrade after a resume has been recorded.
+
 ### Walk through recovery in Postman
 
 In the manual workbench, create, assign, investigate, and submit an incident.
@@ -343,7 +356,13 @@ recovery steps and copy the returned version after every successful write.
   updated version to see it reach `ESCALATED`. To escalate directly from
   `REMEDIATING`, use **POST Report remediation failure** on another incident.
 
-The requests generate a report UUID on each send. To test a replay, copy the
+- **Resume:** Send **POST Resume investigation** on the escalated incident.
+  Copy the returned version and check the latest event reason. Submit again,
+  replace `manual_recommendation_id` with the new ID and refresh the version.
+  Starting remediation must return 409 until approval. Approve, refresh the
+  version, start remediation and follow the successful recovery path.
+
+The recovery report requests generate a report UUID on each send. To test a replay, copy the
 previous report's UUID into the request body in place of `{{$guid}}` and use
 the current version.
 

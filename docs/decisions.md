@@ -151,3 +151,30 @@ new decision and the Gate 1 design review.
 Scope and acceptance criteria are in the
 [Apps Script](tasks/apps-script-reporting.md) and
 [Power Platform](tasks/power-platform-approvals.md) task packets.
+
+## ADR 008 — Resume an escalated investigation
+
+Keith approved [#12](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/12)
+and the [workflow core design](tasks/011-012-workflow-core.md) on 2026-12-24.
+Supports FR-13, FR-14, FR-16 and WF-04.
+
+After failed remediation or verification, only an authenticated Incident
+Commander can return ESCALATED to INVESTIGATING. Closure rights alone do
+not permit resume. FastAPI accepts a version and a trimmed, nonblank reason
+of at most 2,000 characters. The actor comes from the authenticated principal.
+All readers can see the reason. Use synthetic observations only.
+
+One conditional update checks the active row, source state and version,
+increments the version and clears the submitted snapshot, ID and author.
+The same transaction appends the event with its reason, actor and team.
+A failed insert rolls back both writes. Competing or replayed requests cannot
+add a second event. Assignment, SLA clocks, evidence and decisions survive.
+A new submission gets a new ID even for identical text. ADR 006 still
+requires independent approval of that ID and snapshot before remediation.
+
+Revision 0012 validates the new transition and allows a reason only on
+resume events. Existing events keep a null reason. Schedule the table
+lock and validation scan before enabling writers. Downgrade locks the
+table before checking history and refuses to erase any resume. Roll forward
+after first use. This adds one event per resume and no external service,
+automatic retry, rollback or execution authority.

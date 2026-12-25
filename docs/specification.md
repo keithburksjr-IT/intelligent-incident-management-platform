@@ -29,7 +29,7 @@ does not establish readiness for external services or production.
 | FR-11 | Require an authorized human decision | Approval binds the submitted ID and snapshot. See API tests |
 | FR-12 | Execute only allowlisted simulator operations | Deferred. No executor exists |
 | FR-13 | Confirm recovery | Manual synthetic observations in [recovery tests](../backend/tests/test_recovery.py) |
-| FR-14 | Handle failures, retries, escalation and rollback | Partial. Failed recovery escalates. No automatic retry or rollback |
+| FR-14 | Handle failures, retries, escalation and rollback | Partial. Failed recovery escalates. A Commander can resume investigation. No automatic retry or rollback |
 | FR-15 | Notify affected users | Planned |
 | FR-16 | Audit relevant human, system and agent actions | Partial. Decision, lifecycle, evidence and action histories in PostgreSQL |
 | FR-17 | Report operational and agent performance | Planned. The React page handles review only |
@@ -48,7 +48,11 @@ does not establish readiness for external services or production.
 
 The primary sequence is NEW → ASSIGNED → INVESTIGATING → AWAITING_APPROVAL
 → REMEDIATING → VERIFYING → RESOLVED → CLOSED. Rejection returns to
-INVESTIGATING. Failed remediation or verification escalates. Inconclusive
+INVESTIGATING. Failed remediation or verification enters ESCALATED.
+Only the Incident Commander can resume INVESTIGATING with a reason and
+the expected version. Preserve evidence and history, clear the active
+submission and require fresh submission and approval ([ADR 008](decisions.md#adr-008--resume-an-escalated-investigation)).
+Inconclusive
 verification requires more evidence. DUPLICATE, FAILED and CANCELLED are
 future exception states without implemented transitions.
 

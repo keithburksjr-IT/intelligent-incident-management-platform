@@ -33,7 +33,7 @@ and local account lookup (actor and roles). The routers own the following operat
 | [policy](../backend/app/policy.py) | Validate classification, choose a team and calculate priority |
 | [routing](../backend/app/routing.py) | Store the decision, evaluate deadlines and record SLA escalations |
 | [reviews](../backend/app/reviews.py) | Record decisions and validate approval against the current snapshot |
-| [recovery](../backend/app/recovery.py) | Enter remediation, accept synthetic observations and check resolution proof |
+| [recovery](../backend/app/recovery.py) | Enter remediation, record observations, resume escalated investigations and check resolution proof |
 | [closure](../backend/app/closure.py) | Save postmortems and close verified incidents |
 | [actions](../backend/app/actions.py) | Manage independently versioned work and its event history |
 
@@ -59,7 +59,8 @@ They are trusted maintenance operations outside the HTTP authorization boundary.
    the bound approval again, including a nonblank reviewer independent of a
    known author. The server records synthetic evidence only.
 
-State changes and their events share one database transaction. Conditional
+Routes that use `transition_incident` own the commit, including both callers
+of `route_new`. State changes and their events share one database transaction. Conditional
 updates or a row lock plus source and version checks prevent competing writes
 from both succeeding. Database checks reject invalid persisted values, but
 they cannot authenticate a person or guarantee the order of separate rows.
