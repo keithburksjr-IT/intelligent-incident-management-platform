@@ -23,6 +23,15 @@ change-request approval demo that an employer can follow in two minutes.
 Any connection to the incident API or database, premium or custom connectors,
 executing changes, and production or employer tenants.
 
+## Run logging and alerts
+
+- Each request records the flow run that handled it and the last result, so a
+  stuck request can be traced without relying only on flow run history.
+- A failure or timeout branch records the error and notifies the flow owner.
+- The app shows a request that could not be routed as pending with a problem,
+  never as approved or rejected.
+- Logs and notifications contain no credentials or request free text.
+
 ## Blocker to resolve first
 
 Confirm which environment to use. The Power Apps Developer Plan has needed a
@@ -39,6 +48,8 @@ without permission.
 - A decided request cannot be silently changed.
 - The exported solution and setup notes are enough to review it, and the video
   still works as evidence after a trial expires.
+- A forced flow failure records the error, notifies the owner once and leaves
+  the request pending. The setup notes say how to trace it.
 
 ## Failure and rollback
 
