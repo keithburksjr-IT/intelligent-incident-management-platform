@@ -74,6 +74,16 @@ FR-16 history and FR-18 follow-ups. Follow the [accepted decisions](docs/decisio
 - Keep background processing, live integrations, AI, agent metrics and
   execution outside this slice. Current approval and closure rules stay in force.
 
+## Automation portfolio track
+
+Approved on 2026-12-24 ([ADR 007](docs/decisions.md#adr-007--add-automation-portfolio-demos-outside-the-core)).
+It runs beside the numbered epics and is not started.
+
+| Order | Outcome |
+| --- | --- |
+| 1 | [Apps Script reporting](docs/tasks/apps-script-reporting.md): Sheets import, digest, Gemini summary and a read-only web app |
+| 2 | [Power Platform approvals](docs/tasks/power-platform-approvals.md): a separate approval demo, blocked until an environment is confirmed |
+
 ## Proposed sequence after the portal
 
 | Epic | Outcome |
@@ -91,4 +101,4 @@ FR-16 history and FR-18 follow-ups. Follow the [accepted decisions](docs/decisio
 Apply the [design review requirements](AGENTS.md#gate-1-design-review) before
 sensitive changes, including any earlier agent tool access. An epic number
 never grants execution authority. Keep the separate troubleshooting lab
-read-only. Optional Power Platform integration requires its own decision.
+read-only. Connecting Power Platform to the core requires its own decision.
