@@ -195,7 +195,12 @@ decisions to change policy. Update the policy version for future assignments.
 ## Incident API
 
 - `POST /api/v1/incidents` accepts `title`, `request_id`, `endpoint`, `status_code` (500–599), and a timezone-aware `observed_at`. It returns `201` or `409` if the request ID already exists.
+  The observed time must normalize to UTC between 1970-01-01 00:00:00 UTC
+  and server UTC now plus five minutes, inclusive.
 - `GET /api/v1/incidents?limit=20&offset=0` returns incidents newest first.
+  All three paginated APIs (incidents, corrective actions, SLA escalations)
+  require offsets between 0 and 2,147,483,647 inclusive; corrective action
+  path IDs must be between 1 and 2,147,483,647 inclusive.
 - `GET /api/v1/incidents/{id}` returns one incident or `404`.
 - `PUT /api/v1/incidents/{id}` replaces the editable title and description.
   Send both fields and the current `expected_version` with an analyst token.
@@ -217,6 +222,32 @@ decisions to change policy. Update the policy version for future assignments.
   incident at version 2. The transition preserves the assigned team and adds
   a lifecycle event. A stale version or an incident outside `ASSIGNED` returns
   `409`.
+
+All HTTP request bodies are limited to 1 MiB (1,048,576 bytes), counted
+as received, including chunked bodies. Larger bodies return `413`. Malformed
+JSON, null characters (U+0000), lone Unicode surrogates, invalid dates and
+out-of-range inputs return `422` without reflecting the submitted payload.
+Other valid Unicode text is supported. Rejected writes do not change data
+or history. New corrective-action assignments and creations require
+`due_date` on or after the current UTC calendar date; existing overdue work
+remains readable and can continue through its lifecycle.
+
+Historical evidence is not rewritten. An older timestamp that PostgreSQL
+can store but Python cannot represent may still prevent incident reads.
+Before applying any separately approved remediation, identify such evidence
+with this read-only query (the timestamp is returned as text rather than
+decoded as a Python datetime):
+
+```sql
+SELECT incident_id, id AS evidence_id, observed_at::text AS stored_observed_at
+FROM evidence
+WHERE observed_at < TIMESTAMPTZ '0001-01-01 00:00:00+00'
+   OR observed_at > TIMESTAMPTZ '9999-12-31 23:59:59.999999+00'
+ORDER BY incident_id, id;
+```
+
+Run with the PostgreSQL session timezone set to UTC. Report any returned
+rows for owner review; do not delete, clamp or silently repair them.
 
 Migration `0002` converts existing `open` incidents to `NEW` and keeps their
 evidence and review history. Run `alembic -c backend/alembic.ini upgrade head`

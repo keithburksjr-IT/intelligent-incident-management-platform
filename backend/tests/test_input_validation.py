@@ -167,7 +167,7 @@ def test_due_dates_validate_only_new_writes(resolved_incident):
     assert client.post(f"{action_path}/assign", json=assignment, headers=COORD).status_code == 422
     assert client.get(action_path, headers=VIEWER).json() == action
     assert_reads(client, current)
-    assignment["due_date"] = tomorrow
+    assignment["due_date"] = today
     response = client.post(f"{action_path}/assign", json=assignment, headers=COORD)
     assert response.status_code == 200, response.text
 
@@ -203,7 +203,208 @@ def test_body_limit_and_untrusted_error_size(validation_client):
         assert len(response.content) < 1024
         assert (count(Incident), count(Evidence)) == before
         assert_reads(client, original)
+        response = client.post(INCIDENTS, json={**body, "SECRET" * 10_000: "extra"}, headers=ANALYST)
+        assert response.status_code == 422
+        assert len(response.content) < 1024 and b"SECRET" not in response.content
+        assert (count(Incident), count(Evidence)) == before
+        assert_reads(client, original)
         response = client.post(INCIDENTS, content=encoded + b" " * (BODY_LIMIT - len(encoded)), headers=headers)
         assert response.status_code == 201, response.text[:200]
     finally:
         remove_request(body["request_id"])
+
+
+@pytest.mark.parametrize("bad", ["a\x00b", "a\ud800b", "a\udfffb"])
+@pytest.mark.parametrize("method,suffix,headers,field", [
+    ("PUT", "", ANALYST, "title"),
+    ("PUT", "", ANALYST, "description"),
+    ("PATCH", "", ANALYST, "title"),
+    ("PATCH", "", ANALYST, "description"),
+    ("POST", "/assign", ANALYST, "team"),
+    ("POST", "/route", ANALYST, "classification.service"),
+    ("POST", "/route", ANALYST, "classification.category"),
+    ("POST", "/route", ANALYST, "classification.subcategory"),
+    ("POST", "/route", ANALYST, "classification.impact"),
+    ("POST", "/route", ANALYST, "classification.urgency"),
+    ("POST", "/route", ANALYST, "classification.security_indicator"),
+    ("POST", "/submit-for-approval", ANALYST, "recommendation.summary"),
+    ("POST", "/submit-for-approval", ANALYST, "recommendation.runbook_excerpt"),
+    ("POST", "/reviews", APPROVER, "note"),
+    ("POST", "/reviews", APPROVER, "decision"),
+    ("POST", "/remediation-outcome", APPROVER, "note"),
+    ("POST", "/remediation-outcome", APPROVER, "outcome"),
+    ("POST", "/verify-recovery", ANALYST, "endpoint"),
+    ("POST", "/postmortem", ANALYST, "postmortem.impact"),
+    ("POST", "/postmortem", ANALYST, "postmortem.root_cause"),
+    ("POST", "/postmortem", ANALYST, "postmortem.resolution"),
+    ("POST", "/postmortem", ANALYST, "postmortem.actions.0.action"),
+    ("POST", "/postmortem", ANALYST, "postmortem.actions.0.owner"),
+    ("POST", "/action-assign", COORD, "owner"),
+    ("POST", "/action-submit", ANALYST, "evidence"),
+    ("POST", "/action-verify", COORD, "note"),
+    ("POST", "/action-verify", COORD, "decision"),
+])
+def test_invalid_mutation_text(validation_client, method, suffix, headers, field, bad):
+    client, original = validation_client
+    base = {"expected_version": original["version"]}
+    rec = {"recommendation_id": str(uuid4())}
+    report = {**rec, "report_id": str(uuid4())}
+    today = datetime.now(timezone.utc).date().isoformat()
+    bodies = {
+        "": {"title": "Valid", "description": "Valid"},
+        "/assign": {"team": "Checkout"},
+        "/route": {"classification": deepcopy(CLASSIFICATION)},
+        "/submit-for-approval": {"recommendation": {"summary": "Valid", "runbook_excerpt": "Valid"}},
+        "/reviews": {**rec, "decision": "approved", "note": "Valid"},
+        "/remediation-outcome": {**report, "outcome": "succeeded", "note": "Valid"},
+        "/verify-recovery": {**report, "endpoint": "GET /test", "status_codes": [200]},
+        "/postmortem": {"postmortem": {
+            "verification_report_id": str(uuid4()), "impact": "Valid", "root_cause": "Valid",
+            "resolution": "Valid", "actions": [{"action": "Valid", "owner": "local-analyst", "due_date": today}],
+        }},
+        "/action-assign": {"owner": "local-analyst", "due_date": today},
+        "/action-submit": {"evidence": "Valid"},
+        "/action-verify": {"note": "Valid", "decision": "accepted"},
+    }
+    body = {**base, **bodies[suffix]}
+    target = body
+    keys = field.split(".")
+    for key in keys[:-1]:
+        target = target[int(key)] if isinstance(target, list) else target[key]
+    target[keys[-1]] = bad
+    path = f"{INCIDENTS}/{original['id']}{suffix}"
+    if suffix == "/reviews":
+        path = f"/api/incidents/{original['id']}/reviews"
+    if suffix.startswith("/action-"):
+        path = f"{ACTIONS}/1/{suffix.removeprefix('/action-')}"
+    before = count(Incident), count(Evidence), count(CorrectiveAction), count(ActionEvent)
+    response = client.request(
+        method, path, content=json.dumps(body),
+        headers={**headers, "Content-Type": "application/json"},
+    )
+    assert response.status_code == 422, response.text
+    assert (count(Incident), count(Evidence), count(CorrectiveAction), count(ActionEvent)) == before
+    assert_reads(client, original)
+
+
+@pytest.mark.parametrize("content", [
+    b'{', b'{"title":"\xff"}', b'{"title":"\\ud800"}', b'{"\\udfff":"text"}',
+    b'{"title":"\\u0000"}', b'{"\\u0000":"text"}', b'[' * 2000 + b']' * 2000,
+])
+def test_malformed_json_has_bounded_response(validation_client, content):
+    client, original = validation_client
+    before = count(Incident), count(Evidence)
+    response = client.post(INCIDENTS, content=content, headers={**ANALYST, "Content-Type": "application/json"})
+    assert response.status_code == 422, response.text[:200]
+    assert len(response.content) < 1024
+    assert (count(Incident), count(Evidence)) == before
+    assert_reads(client, original)
+
+
+def test_valid_unicode_and_timestamp_lower_bound(validation_client):
+    client, original = validation_client
+    body = {**payload(), "observed_at": "1969-12-31T12:00:00-12:00", "title": "Café 東京 😀"}
+    try:
+        response = client.post(INCIDENTS, json=body, headers=ANALYST)
+        assert response.status_code == 201, response.text
+        assert response.json()["title"] == body["title"]
+        assert response.json()["evidence"][0]["observed_at"] == "1970-01-01T00:00:00Z"
+    finally:
+        remove_request(body["request_id"])
+    assert_reads(client, original)
+
+
+def test_observed_at_future_boundary(validation_client, monkeypatch):
+    from app import schemas
+
+    client, original = validation_client
+    now = datetime.now(timezone.utc)
+    monkeypatch.setattr(schemas, "utc_now", lambda: now)
+    maximum = now + timedelta(minutes=5)
+    before = count(Incident), count(Evidence)
+    invalid = {**payload(), "observed_at": (maximum + timedelta(microseconds=1)).isoformat()}
+    assert client.post(INCIDENTS, json=invalid, headers=ANALYST).status_code == 422
+    assert (count(Incident), count(Evidence)) == before
+    assert_reads(client, original)
+    valid = {**payload(), "observed_at": maximum.isoformat()}
+    try:
+        assert client.post(INCIDENTS, json=valid, headers=ANALYST).status_code == 201
+    finally:
+        remove_request(valid["request_id"])
+    assert_reads(client, original)
+
+
+def test_old_but_representable_evidence_is_readable(validation_client):
+    from sqlalchemy import update
+
+    client, original = validation_client
+    historical = datetime(1960, 1, 1, tzinfo=timezone.utc)
+    with SessionLocal() as db:
+        db.execute(update(Evidence).where(Evidence.incident_id == original["id"]).values(observed_at=historical))
+        db.commit()
+    original["evidence"][0]["observed_at"] = "1960-01-01T00:00:00Z"
+    assert_reads(client, original)
+
+
+@pytest.mark.parametrize("extra,expected", [(0, 200), (1, 413)])
+@pytest.mark.parametrize("headers", [[], [(b"content-length", b"1")]])
+def test_streamed_body_limit(extra, expected, headers):
+    import asyncio
+
+    from starlette.responses import JSONResponse
+    from app.request_validation import RequestBodyValidation
+
+    sent = []
+    downstream_calls = []
+    messages = iter([
+        {"type": "http.request", "body": b" " * (BODY_LIMIT - 2), "more_body": True},
+        {"type": "http.request", "body": b"{}" + b" " * extra, "more_body": False},
+    ])
+    scope = {"type": "http", "method": "POST", "headers": headers}
+
+    async def receive():
+        return next(messages)
+
+    async def send(message):
+        sent.append(message)
+
+    async def downstream(scope, receive, send):
+        message = await receive()
+        downstream_calls.append(message)
+        await JSONResponse({"ok": True})(scope, receive, send)
+
+    asyncio.run(RequestBodyValidation(downstream)(scope, receive, send))
+    assert sent[0]["status"] == expected
+    if expected == 200:
+        assert len(downstream_calls) == 1
+        assert len(downstream_calls[0]["body"]) == BODY_LIMIT
+        assert not downstream_calls[0]["more_body"]
+    else:
+        assert not downstream_calls
+        assert len(sent[-1]["body"]) < 1024
+
+
+def test_historical_unrepresentable_evidence_diagnostic(validation_client):
+    from sqlalchemy import text
+
+    _, original = validation_client
+    with SessionLocal() as db:
+        db.execute(text("SET LOCAL TIME ZONE 'UTC'"))
+        db.execute(text("""
+            UPDATE evidence
+            SET observed_at = TIMESTAMPTZ '9999-12-31T23:59:59-12:00'
+            WHERE incident_id = :incident_id
+        """), {"incident_id": original["id"]})
+        diagnostic = text("""
+            SELECT incident_id, id AS evidence_id, observed_at::text AS stored_observed_at
+            FROM evidence
+            WHERE observed_at < TIMESTAMPTZ '0001-01-01 00:00:00+00'
+               OR observed_at > TIMESTAMPTZ '9999-12-31 23:59:59.999999+00'
+            ORDER BY incident_id, id
+        """)
+        rows = db.execute(diagnostic).mappings().all()
+        matched = next(row for row in rows if str(row["incident_id"]) == original["id"])
+        assert matched["stored_observed_at"].startswith("10000-01-01")
+        assert db.execute(diagnostic).mappings().all() == rows
+        # Roll back the synthetic legacy corruption; the diagnostic is read-only.
+        db.rollback()

@@ -1,15 +1,19 @@
 """Corrective work has its own version and history, independent of incident closure."""
 
+from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session, joinedload
 
 from .auth import Principal, principal, require_coordinator
 from .database import get_db
 from .models import ActionEvent, ActionItem, CorrectiveAction
+from .request_validation import MAX_DB_INT
 from .schemas import ActionOut, ActionStatus, AssignAction, IncidentVersion, SubmitAction, VerifyAction
+
+ActionId = Annotated[int, Path(ge=1, le=MAX_DB_INT)]
 
 router = APIRouter(prefix="/api/v1/corrective-actions", tags=["Corrective actions"])
 
@@ -36,7 +40,7 @@ def serialize_action(item: CorrectiveAction) -> ActionOut:
 @router.get("", dependencies=[Depends(principal)])
 def list_actions(
     incident_id: UUID | None = None, status: ActionStatus | None = None,
-    limit: int = Query(50, ge=1, le=100), offset: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=100), offset: int = Query(0, ge=0, le=MAX_DB_INT),
     db: Session = Depends(get_db),
 ) -> list[ActionOut]:
     query = select(CorrectiveAction).options(joinedload(CorrectiveAction.events))
@@ -49,7 +53,7 @@ def list_actions(
 
 
 @router.get("/{action_id}", dependencies=[Depends(principal)])
-def get_action(action_id: int, db: Session = Depends(get_db)) -> ActionOut:
+def get_action(action_id: ActionId, db: Session = Depends(get_db)) -> ActionOut:
     item = db.get(CorrectiveAction, action_id, options=[joinedload(CorrectiveAction.events)])
     if item is None:
         raise HTTPException(404, "Action not found")
@@ -88,7 +92,7 @@ def advance(
 
 @router.post("/{action_id}/assign")
 def assign(
-    action_id: int, payload: AssignAction, user: Principal = Depends(require_coordinator),
+    action_id: ActionId, payload: AssignAction, user: Principal = Depends(require_coordinator),
     db: Session = Depends(get_db),
 ) -> ActionOut:
     item = lock_action(db, action_id, payload.expected_version, "OPEN")
@@ -108,7 +112,7 @@ def owned_action(action_id: int, version: int, source: ActionStatus, user: Princ
 
 @router.post("/{action_id}/start")
 def start(
-    action_id: int, payload: IncidentVersion, user: Principal = Depends(principal), db: Session = Depends(get_db),
+    action_id: ActionId, payload: IncidentVersion, user: Principal = Depends(principal), db: Session = Depends(get_db),
 ) -> ActionOut:
     item = owned_action(action_id, payload.expected_version, "OPEN", user, db)
     return advance(db, item, user, "IN_PROGRESS", "Work started")
@@ -116,7 +120,7 @@ def start(
 
 @router.post("/{action_id}/submit")
 def submit(
-    action_id: int, payload: SubmitAction, user: Principal = Depends(principal), db: Session = Depends(get_db),
+    action_id: ActionId, payload: SubmitAction, user: Principal = Depends(principal), db: Session = Depends(get_db),
 ) -> ActionOut:
     item = owned_action(action_id, payload.expected_version, "IN_PROGRESS", user, db)
     return advance(db, item, user, "PENDING_VERIFICATION", payload.evidence)
@@ -124,7 +128,7 @@ def submit(
 
 @router.post("/{action_id}/verify")
 def verify(
-    action_id: int, payload: VerifyAction, user: Principal = Depends(require_coordinator),
+    action_id: ActionId, payload: VerifyAction, user: Principal = Depends(require_coordinator),
     db: Session = Depends(get_db),
 ) -> ActionOut:
     item = lock_action(db, action_id, payload.expected_version, "PENDING_VERIFICATION")

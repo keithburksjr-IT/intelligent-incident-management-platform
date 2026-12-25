@@ -20,10 +20,10 @@ Keep the core runnable locally with synthetic data and no Power Platform depende
 Work in this order. See [known limitations](PROJECT_STATUS.md#known-limitations)
 for the current impact of each issue.
 
-1. [#9](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/9) Bind local PostgreSQL to loopback and prevent accidental test use of the demo database. **Delivered** on the [PR #25](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/pull/25) branch (pending merge).
-2. [#15](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/15) Reject malformed input and extreme dates with 422 before they can break incident reads. **Next** after PR #25 merges.
+1. [#9](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/9) Bind local PostgreSQL to loopback and prevent accidental test use of the demo database. **Delivered** in [PR #25](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/pull/25).
+2. [#15](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/15) Reject malformed input and extreme dates with 422 before they can break incident reads. **Implemented** on `fix/15-validate-input` (unmerged; review and verification pending).
 3. [#10](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/10) Use authenticated actors throughout the workflow and prevent self-review. **Delivered** in [PR #23](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/pull/23), recorded in [ADR 006](docs/decisions.md#adr-006--bind-recommendations-and-decisions-to-authenticated-actors).
-4. [#11](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/11) Let callers commit each transition and related writes in one transaction.
+4. [#11](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/11) Let callers commit each transition and related writes in one transaction. **Next** after #15 merges.
 5. [#12](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/12) Allow an authorized return from `ESCALATED` to `INVESTIGATING`.
 6. [#13](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/13) Preserve routing history across reclassification and validate manual teams.
 7. [#14](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/14) Record creation, edits and archiving with actor and change history.
