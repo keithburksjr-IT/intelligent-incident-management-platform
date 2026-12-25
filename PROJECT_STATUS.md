@@ -5,8 +5,12 @@ The [React operations portal](ROADMAP.md#epic-9--react-operations-portal) follow
 The [automation portfolio track](ROADMAP.md#automation-portfolio-track) (Apps
 Script and Power Platform) is planned and not started.
 
-**Workflow core baseline** — The [#11 and #12 task packet](docs/tasks/011-012-workflow-core.md)
-builds on `main` at `3c56858`. Check Git and the PR for the current merge and review status.
+**Last verified application baseline** — [PR #30](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/pull/30)
+(workflow core, #11 and #12) merged into `main` at `00693a9`.
+[Main CI passed](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/actions/runs/51707871656) with 231 API tests, and the
+[independent review](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/pull/30#issuecomment-8053112047) found no code,
+security or migration defects. The [task packet](docs/tasks/011-012-workflow-core.md) records the scope.
+Check the latest branch, diff and CI before relying on this snapshot.
 
 ## What works today
 
