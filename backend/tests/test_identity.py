@@ -267,13 +267,24 @@ def test_concurrent_submissions_preserve_winning_author(workflow):
     assert len(current["lifecycle_events"]) == len(active["lifecycle_events"]) + 1
 
 
-@pytest.mark.parametrize("invalid_actor", [None, "", " \t", "local-analyst"])
-def test_stored_invalid_approval_refused(workflow, invalid_actor):
+@pytest.mark.parametrize("invalid_actor,incident_author,audit_author", [
+    (None, "local-analyst", "local-analyst"),
+    ("", "local-analyst", "local-analyst"),
+    (" \t", "local-analyst", "local-analyst"),
+    ("local-analyst", "local-analyst", "local-analyst"),
+    ("local-analyst", "local-analyst", "analyst-2"),
+    ("local-analyst", "analyst-2", "local-analyst"),
+], ids=["missing-actor", "empty-actor", "blank-actor", "both-authors", "incident-author", "audit-author"])
+def test_stored_invalid_approval_refused(workflow, invalid_actor, incident_author, audit_author):
     client, create = workflow
     pending = submit(client, investigating(client, create(), "local-analyst"), "local-analyst")
     assert review(client, pending, "approver-2").status_code == 201
     with SessionLocal() as db:
         incident = db.get(Incident, pending["id"])
+        # Deliberately corrupt the stored decision. Check each known-author
+        # field independently, even when the other contains a different actor.
+        incident.recommendation_author = incident_author
+        incident.audit_events[0].recommendation_author = audit_author
         incident.audit_events[0].actor = invalid_actor
         db.commit()
     approved = read(client, pending)

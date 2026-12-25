@@ -107,9 +107,22 @@ No index, new token, external identity provider or external service is
 required. Row locking and the existing conditional updates keep concurrent
 writes atomic. Tests exercise production local authentication and synthetic
 multiple principals, denied and competing reviews, and preservation of
-historical rows. Deploy the backend, migration and React contract together.
-Downgrade to 0010 is permitted only when both tables contain no recorded
-authors. Rolling back the application alone after another approver has
-recorded a decision can block those incidents because older code only accepts
-the local-approver identity. Future #12 must clear the author with the revoked
-active recommendation while retaining the earlier review history.
+historical rows.
+
+Deploy the backend, migration and React contract together. Stop legacy API
+writers before applying 0011, then start the compatible backend and React
+build. Do not allow mixed-version writes during deployment. Older code can
+record decisions without the new authorship and self-review checks. It also
+clears the recommendation ID without clearing the author on rejection, which
+violates the 0011 incident check and returns 500 for a pending recommendation
+with a known author. The failed transaction leaves the recommendation and
+history unchanged. Older code accepts only the local-approver identity, so
+a decision by another approver can also block further progress after a
+code-only rollback.
+
+A coordinated downgrade to 0010 is permitted only when both tables contain
+no recorded authors. The migration locks both tables before checking this
+condition. If any author exists, keep 0011 and roll forward with compatible
+application code. Never clear recorded authors or bypass the check to enable
+a downgrade. Future #12 must clear the author with the revoked active
+recommendation while retaining the earlier review history.

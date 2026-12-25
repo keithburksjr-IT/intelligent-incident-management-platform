@@ -1,6 +1,9 @@
 """Exercise real revisions in a throwaway schema, never downgrade the API schema."""
 
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from queue import Queue
+from time import monotonic, sleep
 from uuid import uuid4
 
 import pytest
@@ -218,3 +221,103 @@ def test_author_upgrade_constraints_and_downgrade(migration):
             assert db.scalar(text(f"SELECT count(*) FROM {table} WHERE recommendation_author = 'analyst-2'")) > 0
             savepoint.rollback()
     assert snapshot_without_author(db) == before
+
+
+
+def test_legacy_rejection_cannot_clear_id_without_author(migration):
+    config, db = migration
+    command.upgrade(config, "0011")
+    db.exec_driver_sql("""
+        INSERT INTO incidents (id, title, status, created_at, assigned_team, recommendation_id,
+                               submitted_recommendation, recommendation_author, version)
+        VALUES (gen_random_uuid(), 'Known author', 'AWAITING_APPROVAL', now(), 'Checkout',
+                gen_random_uuid(), '{"summary":"Fixture","runbook_excerpt":"Inspect"}', 'analyst-2', 4)
+    """)
+    before = snapshot(db)
+    # Simulate the writes of the 0010-compatible rejection route, including
+    # its missing author assignment. All must roll back on the 0011 check.
+    with pytest.raises(IntegrityError) as failure, db.begin_nested():
+        db.exec_driver_sql("""
+            INSERT INTO audit_events (incident_id, event_type, decision, note, recommendation_id,
+                                      recommendation_snapshot, actor)
+            SELECT id, 'triage_reviewed', 'rejected', 'Legacy rejection', recommendation_id,
+                   submitted_recommendation, 'local-approver' FROM incidents;
+            INSERT INTO lifecycle_events (incident_id, from_status, to_status, assigned_team, actor)
+            SELECT id, 'AWAITING_APPROVAL', 'INVESTIGATING', assigned_team, 'local-approver' FROM incidents;
+            UPDATE incidents SET status = 'INVESTIGATING', version = version + 1,
+                                 recommendation_id = NULL, submitted_recommendation = NULL
+        """)
+    assert failure.value.orig.diag.constraint_name == "ck_incident_recommendation_author"
+    assert snapshot(db) == before
+
+
+@pytest.mark.parametrize("table", ["incidents", "audit_events"])
+def test_downgrade_waits_for_concurrent_author_write(table):
+    # Commit a private schema so both connections see the same migrated tables.
+    # Never run a downgrade or write these fixtures in the API schema.
+    schema = f"migration_race_{uuid4().hex}"
+    config_path = str(Path(__file__).resolve().parents[1] / "alembic.ini")
+    try:
+        with engine.begin() as db:
+            db.exec_driver_sql(f"CREATE SCHEMA {schema}")
+            db.exec_driver_sql(f"SET LOCAL search_path TO {schema}")
+            assert db.scalar(text("SELECT current_schema()")) == schema
+            config = Config(config_path)
+            config.attributes["connection"] = db
+            command.upgrade(config, "0011")
+            db.exec_driver_sql("""
+                INSERT INTO incidents (id, title, status, created_at, assigned_team, recommendation_id,
+                                       submitted_recommendation, version)
+                VALUES (gen_random_uuid(), 'Downgrade race', 'AWAITING_APPROVAL', now(), 'Checkout',
+                        gen_random_uuid(), '{"summary":"Fixture","runbook_excerpt":"Inspect"}', 4);
+                INSERT INTO audit_events (incident_id, event_type, decision, note, recommendation_id,
+                                          recommendation_snapshot, actor)
+                SELECT id, 'triage_reviewed', 'approved', 'Fixture decision', recommendation_id,
+                       submitted_recommendation, 'local-approver' FROM incidents
+            """)
+
+        downgrade_pid = Queue(maxsize=1)
+
+        def downgrade():
+            with engine.begin() as db:
+                db.exec_driver_sql(f"SET LOCAL search_path TO {schema}")
+                assert db.scalar(text("SELECT current_schema()")) == schema
+                db.exec_driver_sql("SET LOCAL lock_timeout = '15s'")
+                downgrade_pid.put(db.scalar(text("SELECT pg_backend_pid()")))
+                config = Config(config_path)
+                config.attributes["connection"] = db
+                command.downgrade(config, "0010")
+
+        with ThreadPoolExecutor(max_workers=1) as worker:
+            with engine.begin() as writer:
+                writer.exec_driver_sql(f"SET LOCAL search_path TO {schema}")
+                assert writer.scalar(text("SELECT current_schema()")) == schema
+                writer_pid = writer.scalar(text("SELECT pg_backend_pid()"))
+                assert writer.exec_driver_sql(
+                    f"UPDATE {table} SET recommendation_author = 'analyst-2'"
+                ).rowcount == 1
+                future = worker.submit(downgrade)
+                pid = downgrade_pid.get(timeout=10)
+                # Keep the author uncommitted until PostgreSQL confirms the
+                # downgrade is waiting on this writer. A missing preflight
+                # table lock would wait only at DROP, after the author checks.
+                deadline = monotonic() + 10
+                while not writer.scalar(
+                    text("SELECT :writer = ANY(pg_blocking_pids(:downgrader))"),
+                    {"writer": writer_pid, "downgrader": pid},
+                ):
+                    assert not future.done(), "Downgrade completed before the author write committed"
+                    assert monotonic() < deadline, "Downgrade did not wait for the concurrent writer"
+                    sleep(0.01)
+            # Commit the author before allowing the worker to complete. The
+            # guard must re-read it under the table lock and refuse downgrade.
+            with pytest.raises(RuntimeError, match="discard recommendation author history"):
+                future.result(timeout=20)
+
+        with engine.begin() as db:
+            db.exec_driver_sql(f"SET LOCAL search_path TO {schema}")
+            assert db.scalar(text("SELECT version_num FROM alembic_version")) == "0011"
+            assert db.scalar(text(f"SELECT recommendation_author FROM {table}")) == "analyst-2"
+    finally:
+        with engine.begin() as db:
+            db.exec_driver_sql(f"DROP SCHEMA IF EXISTS {schema} CASCADE")
