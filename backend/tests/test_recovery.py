@@ -417,3 +417,99 @@ def test_recovery_cannot_reuse_outcome_report_id(remediating_incident):
     })
     assert replay.status_code == 409
     assert client.get(path, headers=VIEWER).json() == verifying
+
+
+@pytest.mark.parametrize("phase", ["remediation", "verification"])
+def test_resume_requires_new_approval_through_closure(remediating_incident, phase):
+    client, path, started = remediating_incident
+
+    def write(operation, role, **body):
+        response = client.post(f"{path}/{operation}", headers=role, json=body)
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    failed = write("remediation-outcome", APPROVER, **report_for(started), note="Synthetic attempt",
+                   outcome="failed" if phase == "remediation" else "succeeded")
+    if phase == "verification":
+        failed = write("verify-recovery", ANALYST, **report_for(failed), endpoint=ENDPOINT, status_codes=[503])
+    assert failed["status"] == "ESCALATED"
+    resumed = write("resume", COMMANDER, expected_version=failed["version"], reason="  Inspect dependency  ")
+    assert resumed["status"] == "INVESTIGATING"
+    assert resumed["version"] == failed["version"] + 1
+    assert resumed["assigned_team"] == failed["assigned_team"]
+    assert resumed["recommendation_id"] is resumed["recommendation_author"] is None
+    with SessionLocal() as db:
+        assert db.get(Incident, started["id"]).submitted_recommendation is None
+    assert resumed["lifecycle_events"][:-1] == failed["lifecycle_events"]
+    entry = resumed["lifecycle_events"][-1]
+    assert entry["from_status"] == "ESCALATED" and entry["to_status"] == "INVESTIGATING"
+    assert entry["actor"] == "local-incident-commander"
+    assert entry["resume_reason"] == "Inspect dependency"
+    assert client.get(path, headers=VIEWER).json() == resumed
+
+    pending = write("submit-for-approval", ANALYST, expected_version=resumed["version"],
+                    recommendation=started["recommendation"])
+    old, new = started["recommendation_id"], pending["recommendation_id"]
+    assert new and new != old
+    for candidate in (old, new):
+        denied = client.post(f"{path}/start-remediation", headers=APPROVER, json={
+            "expected_version": pending["version"], "recommendation_id": candidate,
+        })
+        assert denied.status_code == 409
+    assert client.get(path, headers=VIEWER).json() == pending
+    approval = client.post(f"/api/incidents/{started['id']}/reviews", headers=APPROVER, json={
+        "decision": "approved", "expected_version": pending["version"], "recommendation_id": new,
+    })
+    assert approval.status_code == 201
+    approved = client.get(path, headers=VIEWER).json()
+    assert client.post(f"{path}/start-remediation", headers=APPROVER, json={
+        "expected_version": approved["version"], "recommendation_id": old,
+    }).status_code == 409
+    retry = write("start-remediation", APPROVER, expected_version=approved["version"], recommendation_id=new)
+    verifying = write("remediation-outcome", APPROVER, **report_for(retry), outcome="succeeded", note="Restored")
+    resolved = write("verify-recovery", ANALYST, **report_for(verifying), endpoint=ENDPOINT, status_codes=[200]*3)
+    saved = write("postmortem", ANALYST, **postmortem_body(resolved))
+    closed = write("close", COMMANDER, expected_version=saved["version"])
+    assert closed["status"] == "CLOSED"
+    assert closed["audit_events"] == [approval.json(), *failed["audit_events"]]
+    assert closed["recovery_evidence"][:-2] == failed["recovery_evidence"]
+    assert closed["lifecycle_events"][:len(resumed["lifecycle_events"])] == resumed["lifecycle_events"]
+
+
+def test_resume_denials_rollback_and_race(remediating_incident):
+    client, path, started = remediating_incident
+    url = f"{path}/resume"
+    body = {"expected_version": started["version"], "reason": "Investigate failure"}
+    assert client.post(url, headers=COMMANDER, json=body).status_code == 409
+    assert client.get(path, headers=VIEWER).json() == started
+    failed = client.post(f"{path}/remediation-outcome", headers=APPROVER, json={
+        **report_for(started), "outcome": "failed", "note": "Synthetic failure",
+    }).json()
+    assert client.post(url, headers=COMMANDER, json=body).status_code == 409
+    body["expected_version"] = failed["version"]
+    assert client.post(url, json=body).status_code == 401
+    for role in (VIEWER, ANALYST, APPROVER, COORD):
+        assert client.post(url, headers=role, json=body).status_code == 403
+    for payload in ({"reason": "Missing version"}, {"expected_version": failed["version"]},
+                    {**body, "reason": " \t"}, {**body, "reason": "x"*2001}, {**body, "actor": "other"}):
+        assert client.post(url, headers=COMMANDER, json=payload).status_code == 422
+    assert client.get(path, headers=VIEWER).json() == failed
+
+    def fail_insert(mapper, connection, target):
+        raise RuntimeError("Synthetic resume history failure")
+
+    event.listen(LifecycleEvent, "before_insert", fail_insert)
+    try:
+        with pytest.raises(RuntimeError, match="Synthetic resume history failure"):
+            client.post(url, headers=COMMANDER, json=body)
+    finally:
+        event.remove(LifecycleEvent, "before_insert", fail_insert)
+    assert client.get(path, headers=VIEWER).json() == failed
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        attempts = [pool.submit(client.post, url, headers=COMMANDER, json=body) for _ in range(2)]
+        assert sorted(attempt.result().status_code for attempt in attempts) == [200, 409]
+    saved = client.get(path, headers=VIEWER).json()
+    assert saved["version"] == failed["version"] + 1
+    assert len(saved["lifecycle_events"]) == len(failed["lifecycle_events"]) + 1
+    assert saved["lifecycle_events"][-1]["resume_reason"] == body["reason"]

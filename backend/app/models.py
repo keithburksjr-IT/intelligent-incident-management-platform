@@ -173,9 +173,15 @@ class LifecycleEvent(Base):
                 ('INVESTIGATING', 'AWAITING_APPROVAL'), ('AWAITING_APPROVAL', 'INVESTIGATING'),
                 ('AWAITING_APPROVAL', 'REMEDIATING'), ('REMEDIATING', 'VERIFYING'),
                 ('REMEDIATING', 'ESCALATED'), ('VERIFYING', 'ESCALATED'),
-                ('VERIFYING', 'RESOLVED'), ('RESOLVED', 'CLOSED')
+                ('VERIFYING', 'RESOLVED'), ('RESOLVED', 'CLOSED'),
+                ('ESCALATED', 'INVESTIGATING')
             )
         """, name="ck_lifecycle_transition"),
+        CheckConstraint("""
+            CASE WHEN from_status = 'ESCALATED' AND to_status = 'INVESTIGATING'
+                 THEN resume_reason IS NOT NULL AND resume_reason ~ '[^[:space:]]'
+                 ELSE resume_reason IS NULL END
+        """, name="ck_lifecycle_resume_reason"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -183,6 +189,7 @@ class LifecycleEvent(Base):
     from_status: Mapped[str] = mapped_column(String(30))
     to_status: Mapped[str] = mapped_column(String(30))
     assigned_team: Mapped[str] = mapped_column(String(100))
+    resume_reason = mapped_column(String(2000), nullable=True)
     actor: Mapped[str] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 

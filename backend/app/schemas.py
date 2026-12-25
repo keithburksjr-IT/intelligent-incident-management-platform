@@ -51,6 +51,10 @@ class IncidentVersion(BaseModel):
     expected_version: int = Field(ge=1, le=2_147_483_647, strict=True)
 
 
+class ResumeIncident(IncidentVersion):
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+
+
 class AssignIncident(IncidentVersion):
     team: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 
@@ -74,6 +78,7 @@ class PatchIncident(IncidentVersion):
 
 
 class LifecycleEventOut(BaseModel):
+    resume_reason: str | None
     from_status: str
     to_status: str
     assigned_team: str
