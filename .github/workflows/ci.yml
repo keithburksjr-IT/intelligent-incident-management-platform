@@ -51,13 +51,8 @@ jobs:
           output=$(env -u DATABASE_URL python -m pytest -q --collect-only 2>&1) || result=$?
           test "$result" -eq 4
           grep -F "Export DATABASE_URL" <<< "$output"
-      - name: Apply database migrations
-        run: python -m alembic -c backend/alembic.ini upgrade head
-      - name: Check for schema drift
-        run: python -m alembic -c backend/alembic.ini check
-      - name: Run API integration tests
-        working-directory: backend
-        run: python -m pytest -q
+      - name: Verify backend with repository script
+        run: scripts/verify.sh backend
 
   frontend:
     name: React build
@@ -74,9 +69,6 @@ jobs:
         with:
           node-version: "24"
           package-manager-cache: false
-      - name: Install frontend dependencies
-        run: npm ci
-      - name: Audit dependencies including development tools
-        run: npm audit --audit-level=high
-      - name: Build React
-        run: npm run build
+      - name: Verify frontend with repository script
+        working-directory: .
+        run: scripts/verify.sh frontend
