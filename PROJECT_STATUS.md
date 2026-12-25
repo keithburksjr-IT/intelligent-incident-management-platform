@@ -65,8 +65,8 @@ Remaining issues are listed in delivery order.
 | [#18](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/18) | CI lacks Python dependency audits and automated Postman smoke tests. |
 
 Epic 9 starts with [#16](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/16) because React only shows the latest incident, which
-can hide pending reviews. The README still describes the first slice and
-lacks screenshots. Its rewrite follows in [#17](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/17).
+can hide pending reviews. The README lacks
+screenshots. Its front-page rewrite follows in [#17](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/17).
 [#24](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/24) then extends the portal to the whole workflow.
 
 ## Next handoff
