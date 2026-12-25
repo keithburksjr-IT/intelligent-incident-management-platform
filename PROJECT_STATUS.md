@@ -31,23 +31,29 @@ automatic scheduler, AI calls, cloud deployment or remediation executor is activ
 
 ## Epic 8 progress
 
-[#9](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/9) is **delivered on the [PR #25](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/pull/25) branch**, pending merge.
+[#9](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/9) is **delivered** in [PR #25](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/pull/25), merged at `82c1727`.
 Compose binds PostgreSQL to `127.0.0.1:55432` and pytest requires an
 explicit, nonblank process `DATABASE_URL`. [CI](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/actions/runs/51695405838) passed on `186bd4f`,
 including the live port check, migration checks and API tests.
 The [independent review](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/pull/25#issuecomment-8051189066) verified that the existing volume retained its data.
 
-After merge, rerun `docker compose up -d --wait db` to apply the new
+For existing local containers, rerun `docker compose up -d --wait db` to apply the new
 binding to an existing demo container. An explicitly exported demo URL
 can still be used by pytest.
 
+[#15](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/15)
+is implemented on the [PR #26](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/pull/26) branch, pending independent review and merge. The [task packet](docs/tasks/015-input-validation.md)
+records the input boundaries. [Baseline CI](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/actions/runs/51698869760)
+on the regression-only commit reproduced the defects (57 failed, 71 passed).
+The implementation at `7d88d94` passed [PR CI](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/actions/runs/51699403399): 224 API tests on disposable PostgreSQL 16, Alembic upgrade through 0011 and drift check, Node 24 clean install, audit (0 vulnerabilities) and build. Desktop Postman and manual browser verification remain outstanding.
+
 ## Known limitations
 
-Remaining issues are listed in delivery order, assuming PR #25 merges.
+Remaining issues are listed in delivery order.
 
 | Epic 8 | Current limitation |
 | --- | --- |
-| [#15](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/15) | A single extreme `observed_at` value can make both list and latest-incident reads return 500 for everyone. Malformed input can also trigger 500s. |
+| [#15](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/15) | The fix is on the unmerged branch. Historically stored, unrepresentable evidence timestamps can still break reads; the README documents a read-only diagnostic. |
 | [#11](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/11) | `transition_incident` commits internally, so callers cannot atomically combine it with other writes. |
 | [#12](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/12) | `ESCALATED` is a dead end. Failed remediation or verification leaves no path to retry or closure. |
 | [#13](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/13) | Routing is limited to `NEW`. Analysts cannot correct a misroute during investigation, and manual assignment accepts arbitrary teams. |
@@ -63,9 +69,9 @@ lacks screenshots. Its rewrite follows in [#17](https://github.com/keithburksjr-
 
 ## Next handoff
 
-After PR #25 merges, start with [AGENTS.md](AGENTS.md) and [#15](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/15).
-Reproduce the extreme-date and malformed-input failures on a disposable
-database before implementing the fix.
+Complete independent review of [#15](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/15)
+before merging it. Only after merge, start [#11](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/11)
+on its own branch.
 The [approved decisions](ROADMAP.md#approved-decisions-pending-implementation)
 for [#12](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/12) (Commander-only resume) and
 [#13](https://github.com/keithburksjr-IT/intelligent-incident-management-platform/issues/13) (analyst reclassification with a reason) remain unimplemented.

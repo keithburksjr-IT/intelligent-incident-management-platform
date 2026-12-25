@@ -12,6 +12,7 @@ from .database import get_db
 from .incident_store import incident_query, load_incident, lock_incident, serialize, transition_incident
 from .models import Evidence, Incident, SlaEscalation
 from .routing import check_deadlines, record_routing
+from .request_validation import MAX_DB_INT
 from .schemas import (
     AssignIncident, EscalationOut, IncidentCreate, IncidentOut, IncidentVersion, PatchIncident,
     ReplaceIncident, RouteIncident, SubmitRecommendation,
@@ -52,7 +53,7 @@ def create_incident(
 @router.get("/api/v1/incidents", response_model=list[IncidentOut], dependencies=[Depends(principal)])
 def list_incidents(
     limit: int = Query(default=20, ge=1, le=100),
-    offset: int = Query(default=0, ge=0),
+    offset: int = Query(default=0, ge=0, le=MAX_DB_INT),
     db: Session = Depends(get_db),
 ) -> list[IncidentOut]:
     query = incident_query().order_by(Incident.created_at.desc(), Incident.id.desc())
@@ -212,7 +213,7 @@ def check_sla(
 
 @router.get("/api/v1/sla/escalations", dependencies=[Depends(principal)])
 def list_escalations(
-    limit: int = Query(50, ge=1, le=100), offset: int = Query(0, ge=0), db: Session = Depends(get_db),
+    limit: int = Query(50, ge=1, le=100), offset: int = Query(0, ge=0, le=MAX_DB_INT), db: Session = Depends(get_db),
 ) -> list[EscalationOut]:
     query = select(SlaEscalation).order_by(
         SlaEscalation.created_at.desc(), SlaEscalation.incident_id, SlaEscalation.target,

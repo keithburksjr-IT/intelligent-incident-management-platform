@@ -11,7 +11,10 @@ incident using its current version. Older clients may still create NEW
 incidents and manually assign them. Manual assignments have no calculated
 SLA. Classification is a one-time decision. Store the policy version, inputs,
 reason, assignment and deadlines with the decision. Never infer security
-events from untrusted title or description text.
+events from untrusted title or description text. Classification requests
+reject null characters and lone Unicode surrogates with 422, before any
+routing decision is recorded. The routing matrix and policy version are
+unchanged.
 
 | Impact / urgency | High | Medium | Low |
 | --- | --- | --- | --- |

@@ -1,10 +1,21 @@
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
 from .policy import Classification
+
+
+def utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def validate_due_date(value: date) -> date:
+    if value < utc_now().date():
+        raise ValueError("Due date must be UTC today or later")
+    return value
+
 
 IncidentTitle = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 IncidentDescription = Annotated[str, StringConstraints(strip_whitespace=True, max_length=4000)]
@@ -20,6 +31,18 @@ class IncidentCreate(BaseModel):
     status_code: int = Field(ge=500, le=599, strict=True)
     observed_at: AwareDatetime
     classification: Classification | None = None
+
+    @field_validator("observed_at")
+    @classmethod
+    def validate_observed_at(cls, value: datetime) -> datetime:
+        try:
+            normalized = value.astimezone(timezone.utc)
+        except (OverflowError, ValueError) as exc:
+            raise ValueError("Observed time is outside the supported UTC range") from exc
+        earliest = datetime(1970, 1, 1, tzinfo=timezone.utc)
+        if not earliest <= normalized <= utc_now() + timedelta(minutes=5):
+            raise ValueError("Observed time must be between the Unix epoch and UTC now plus five minutes")
+        return normalized
 
 
 class IncidentVersion(BaseModel):
@@ -114,7 +137,7 @@ class NewAction(BaseModel):
 
     action: PostmortemText
     owner: ActionOwner
-    due_date: date
+    due_date: Annotated[date, AfterValidator(validate_due_date)]
 
 
 class ActionSnapshot(BaseModel):
@@ -151,7 +174,7 @@ class PostmortemOut(PostmortemFields):
 
 class AssignAction(IncidentVersion):
     owner: ActionOwner
-    due_date: date
+    due_date: Annotated[date, AfterValidator(validate_due_date)]
 
 
 class SubmitAction(IncidentVersion):
