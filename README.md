@@ -439,6 +439,9 @@ python -m alembic -c backend/alembic.ini check
 (cd frontend && npm ci && npm audit --audit-level=high && npm run build)
 ```
 
+`scripts/verify.sh [all|backend|frontend]` runs the same checks. It stops if
+`DATABASE_URL` is missing or uses the demo port 55432.
+
 Migration `0009` validates historical workflow values. It stops on unknown
 values and leaves the existing data intact. See [ADR 003](docs/decisions.md)
 for rollback and investigation guidance. Migration tests exercise historical
