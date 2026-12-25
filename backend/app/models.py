@@ -15,6 +15,10 @@ class Incident(Base):
             status IN ('NEW', 'ASSIGNED', 'INVESTIGATING', 'AWAITING_APPROVAL',
                        'REMEDIATING', 'VERIFYING', 'RESOLVED', 'ESCALATED', 'CLOSED')
         """, name="ck_incident_status"),
+        CheckConstraint(
+            "recommendation_author IS NULL OR (recommendation_id IS NOT NULL AND recommendation_author ~ '[^[:space:]]')",
+            name="ck_incident_recommendation_author",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -25,6 +29,7 @@ class Incident(Base):
     assigned_team = mapped_column(String(100), nullable=True)
     submitted_recommendation = mapped_column(JSONB(none_as_null=True), nullable=True)
     recommendation_id = mapped_column(UUID(as_uuid=True), nullable=True)
+    recommendation_author = mapped_column(String(100), nullable=True)
     version: Mapped[int] = mapped_column(Integer, server_default="1")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     evidence: Mapped[list["Evidence"]] = relationship(back_populates="incident", cascade="all, delete-orphan")
@@ -199,6 +204,10 @@ class AuditEvent(Base):
     __table_args__ = (
         CheckConstraint("decision IN ('approved', 'rejected')", name="ck_review_decision"),
         UniqueConstraint("recommendation_id", name="uq_audit_events_recommendation_id"),
+        CheckConstraint(
+            "recommendation_author IS NULL OR (recommendation_id IS NOT NULL AND recommendation_author ~ '[^[:space:]]')",
+            name="ck_audit_event_recommendation_author",
+        ),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -207,6 +216,7 @@ class AuditEvent(Base):
     decision: Mapped[str] = mapped_column(String(20))
     note: Mapped[str] = mapped_column(Text, default="")
     recommendation_id = mapped_column(UUID(as_uuid=True), nullable=True)
+    recommendation_author = mapped_column(String(100), nullable=True)
     recommendation_snapshot = mapped_column(JSONB(none_as_null=True), nullable=True)
     actor = mapped_column(String(100), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

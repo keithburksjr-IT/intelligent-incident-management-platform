@@ -99,7 +99,7 @@ def assign(
 
 def owned_action(action_id: int, version: int, source: ActionStatus, user: Principal, db: Session) -> CorrectiveAction:
     item = lock_action(db, action_id, version, source)
-    if user.actor != item.owner or user.role not in {"analyst", "problem_coordinator"}:
+    if user.actor != item.owner or not user.roles.intersection({"analyst", "problem_coordinator"}):
         raise HTTPException(403, "Only the assigned owner can report work")
     if item.due_date is None:
         raise HTTPException(409, "A coordinator must assign imported work first")

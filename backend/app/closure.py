@@ -14,22 +14,25 @@ from .schemas import IncidentOut, IncidentVersion, SubmitPostmortem
 router = APIRouter()
 
 
-@router.post("/api/v1/incidents/{incident_id}/postmortem", dependencies=[Depends(require_analyst)])
-def submit_postmortem(incident_id: UUID, payload: SubmitPostmortem, db: Session = Depends(get_db)) -> IncidentOut:
+@router.post("/api/v1/incidents/{incident_id}/postmortem")
+def submit_postmortem(
+    incident_id: UUID, payload: SubmitPostmortem, user: Principal = Depends(require_analyst),
+    db: Session = Depends(get_db),
+) -> IncidentOut:
     incident = lock_incident(db, incident_id, payload.expected_version)
     data = payload.postmortem
     require_resolution(db, incident, data.verification_report_id)
     if incident.postmortem is not None:
         raise HTTPException(409, "Postmortem already submitted")
 
-    incident.postmortem = Postmortem(**data.model_dump(exclude={"actions"}), actor="local-analyst")
+    incident.postmortem = Postmortem(**data.model_dump(exclude={"actions"}), actor=user.actor)
     for action in data.actions:
         snapshot = ActionItem(action=action.action, owner=action.owner, status="OPEN")
         incident.postmortem.actions.append(snapshot)
         item = CorrectiveAction(
             snapshot=snapshot, owner=action.owner, due_date=action.due_date, version=1, status="OPEN",
         )
-        record_event(item, "local-analyst", "Created from postmortem")
+        record_event(item, user.actor, "Created from postmortem")
         db.add(item)
     incident.version += 1
     db.flush()

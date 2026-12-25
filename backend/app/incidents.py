@@ -7,7 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from . import policy
-from .auth import local_role, require_analyst
+from .auth import Principal, principal, require_analyst
 from .database import get_db
 from .incident_store import incident_query, load_incident, lock_incident, serialize, transition_incident
 from .models import Evidence, Incident, SlaEscalation
@@ -24,9 +24,11 @@ router = APIRouter()
     "/api/v1/incidents",
     response_model=IncidentOut,
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(require_analyst)],
 )
-def create_incident(payload: IncidentCreate, db: Session = Depends(get_db)) -> IncidentOut:
+def create_incident(
+    payload: IncidentCreate, user: Principal = Depends(require_analyst),
+    db: Session = Depends(get_db),
+) -> IncidentOut:
     incident = Incident(
         title=payload.title, description=payload.description, created_at=datetime.now(timezone.utc),
     )
@@ -37,7 +39,7 @@ def create_incident(payload: IncidentCreate, db: Session = Depends(get_db)) -> I
     try:
         db.flush()
         if payload.classification:
-            return route_new(db, incident, payload.classification)
+            return route_new(db, incident, payload.classification, user)
         db.commit()
     except IntegrityError as exc:
         db.rollback()
@@ -47,7 +49,7 @@ def create_incident(payload: IncidentCreate, db: Session = Depends(get_db)) -> I
     return serialize(incident)
 
 
-@router.get("/api/v1/incidents", response_model=list[IncidentOut], dependencies=[Depends(local_role)])
+@router.get("/api/v1/incidents", response_model=list[IncidentOut], dependencies=[Depends(principal)])
 def list_incidents(
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
@@ -57,7 +59,7 @@ def list_incidents(
     return [serialize(incident) for incident in db.scalars(query.offset(offset).limit(limit))]
 
 
-@router.get("/api/v1/incidents/{incident_id}", response_model=IncidentOut, dependencies=[Depends(local_role)])
+@router.get("/api/v1/incidents/{incident_id}", response_model=IncidentOut, dependencies=[Depends(principal)])
 def get_incident(incident_id: UUID, db: Session = Depends(get_db)) -> IncidentOut:
     incident = load_incident(db, incident_id)
     if incident is None:
@@ -65,7 +67,7 @@ def get_incident(incident_id: UUID, db: Session = Depends(get_db)) -> IncidentOu
     return serialize(incident)
 
 
-@router.get("/api/incidents/latest", response_model=IncidentOut, dependencies=[Depends(local_role)])
+@router.get("/api/incidents/latest", response_model=IncidentOut, dependencies=[Depends(principal)])
 def latest_incident(db: Session = Depends(get_db)) -> IncidentOut:
     incident = load_incident(db)
     if not incident:
@@ -123,13 +125,13 @@ def archive_incident(
 @router.post(
     "/api/v1/incidents/{incident_id}/assign",
     response_model=IncidentOut,
-    dependencies=[Depends(require_analyst)],
 )
 def assign_incident(
-    incident_id: UUID, assignment: AssignIncident, db: Session = Depends(get_db),
+    incident_id: UUID, assignment: AssignIncident, user: Principal = Depends(require_analyst),
+    db: Session = Depends(get_db),
 ) -> IncidentOut:
     return transition_incident(
-        db, incident_id, assignment.expected_version,
+        db, incident_id, assignment.expected_version, actor=user.actor,
         from_status="NEW",
         to_status="ASSIGNED",
         invalid_state_detail="Only NEW incidents can be assigned",
@@ -140,13 +142,13 @@ def assign_incident(
 @router.post(
     "/api/v1/incidents/{incident_id}/investigate",
     response_model=IncidentOut,
-    dependencies=[Depends(require_analyst)],
 )
 def start_investigation(
-    incident_id: UUID, payload: IncidentVersion, db: Session = Depends(get_db),
+    incident_id: UUID, payload: IncidentVersion, user: Principal = Depends(require_analyst),
+    db: Session = Depends(get_db),
 ) -> IncidentOut:
     return transition_incident(
-        db, incident_id, payload.expected_version,
+        db, incident_id, payload.expected_version, actor=user.actor,
         from_status="ASSIGNED",
         to_status="INVESTIGATING",
         invalid_state_detail="Only ASSIGNED incidents can enter investigation",
@@ -156,13 +158,13 @@ def start_investigation(
 @router.post(
     "/api/v1/incidents/{incident_id}/submit-for-approval",
     response_model=IncidentOut,
-    dependencies=[Depends(require_analyst)],
 )
 def submit_for_approval(
-    incident_id: UUID, payload: SubmitRecommendation, db: Session = Depends(get_db),
+    incident_id: UUID, payload: SubmitRecommendation, user: Principal = Depends(require_analyst),
+    db: Session = Depends(get_db),
 ) -> IncidentOut:
     return transition_incident(
-        db, incident_id, payload.expected_version,
+        db, incident_id, payload.expected_version, actor=user.actor,
         from_status="INVESTIGATING",
         to_status="AWAITING_APPROVAL",
         invalid_state_detail="Only INVESTIGATING incidents can be submitted for approval",
@@ -170,7 +172,7 @@ def submit_for_approval(
     )
 
 
-@router.get("/api/v1/routing-policy", dependencies=[Depends(local_role)])
+@router.get("/api/v1/routing-policy", dependencies=[Depends(principal)])
 def routing_policy() -> dict:
     return {
         "version": policy.VERSION, "teams": policy.TEAMS, "subcategories": policy.SUBCATEGORIES,
@@ -182,28 +184,33 @@ def routing_policy() -> dict:
     }
 
 
-def route_new(db: Session, incident: Incident, classification: policy.Classification) -> IncidentOut:
+def route_new(db: Session, incident: Incident, classification: policy.Classification, user: Principal) -> IncidentOut:
     if incident.status != "NEW":
         raise HTTPException(409, "Only NEW incidents can be classified and routed")
-    routing = record_routing(incident, classification)
+    routing = record_routing(incident, classification, user.actor)
     return transition_incident(
-        db, incident.id, incident.version, from_status="NEW", to_status="ASSIGNED",
+        db, incident.id, incident.version, actor=user.actor, from_status="NEW", to_status="ASSIGNED",
         team=routing.team, invalid_state_detail="Only NEW incidents can be classified and routed",
     )
 
 
-@router.post("/api/v1/incidents/{incident_id}/route", dependencies=[Depends(require_analyst)])
-def route_incident(incident_id: UUID, payload: RouteIncident, db: Session = Depends(get_db)) -> IncidentOut:
+@router.post("/api/v1/incidents/{incident_id}/route")
+def route_incident(
+    incident_id: UUID, payload: RouteIncident, user: Principal = Depends(require_analyst),
+    db: Session = Depends(get_db),
+) -> IncidentOut:
     incident = lock_incident(db, incident_id, payload.expected_version)
-    return route_new(db, incident, payload.classification)
+    return route_new(db, incident, payload.classification, user)
 
 
-@router.post("/api/v1/sla/check", dependencies=[Depends(require_analyst)])
-def check_sla(incident_id: UUID | None = None, db: Session = Depends(get_db)) -> list[EscalationOut]:
-    return check_deadlines(db, incident_id)
+@router.post("/api/v1/sla/check")
+def check_sla(
+    incident_id: UUID | None = None, user: Principal = Depends(require_analyst), db: Session = Depends(get_db),
+) -> list[EscalationOut]:
+    return check_deadlines(db, incident_id, user.actor)
 
 
-@router.get("/api/v1/sla/escalations", dependencies=[Depends(local_role)])
+@router.get("/api/v1/sla/escalations", dependencies=[Depends(principal)])
 def list_escalations(
     limit: int = Query(50, ge=1, le=100), offset: int = Query(0, ge=0), db: Session = Depends(get_db),
 ) -> list[EscalationOut]:

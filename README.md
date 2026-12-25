@@ -96,8 +96,10 @@ environments or use real incident data.
 | `LOCAL_PROBLEM_COORDINATOR_TOKEN` | `local-coordinator` | Close incidents, manage actions and independently verify others' work |
 | `LOCAL_SECOND_COORDINATOR_TOKEN` | `local-coordinator-2` | Same permissions, separate identity |
 
-Tokens represent synthetic accounts. FastAPI checks identity, not the
-person holding a token. Keep the two coordinator tokens separate when
+Tokens represent synthetic accounts. Each existing account has one role.
+The server returns its authenticated actor and role list from `GET /api/local/me`
+(`actor` and `roles`). The server uses that actor for stored workflow history.
+Anyone holding a token can act as its configured account. Keep the two coordinator tokens separate when
 demonstrating independent review.
 
 Open <http://localhost:5173>. Enter a token and select **Check access** to load
@@ -229,19 +231,25 @@ The review screen continues to show the newest incident, including one created t
 `decision`, `recommendation_id`, `expected_version`, and an optional `note`.
 Use the recommendation ID and incident version from the incident response.
 The server records one decision per submission and saves the exact reviewed
-summary and runbook excerpt with the audit event. Stale versions, mismatched
-recommendation IDs, and duplicate decisions return `409` without writing history.
+summary and runbook excerpt with the audit event, including the authenticated
+reviewer and recommendation author. Stale versions, wrong states, mismatched
+recommendation IDs and duplicate decisions return `409` before the self-review
+check. An author cannot approve or reject their own recommendation (`403`).
 
 An approval increments the incident version and keeps the incident in
 `AWAITING_APPROVAL` with its approval recorded. A rejection increments the version, returns the incident
-to `INVESTIGATING`, and clears the active recommendation. The audit snapshot
-preserves the rejected text. Resubmission generates a new recommendation ID.
+to `INVESTIGATING`, and clears the active recommendation, ID and author. The audit snapshot
+preserves the rejected text and author. Resubmission generates a new recommendation ID.
 This is the local policy for the rejection path and the period between approval
 and execution, which the specification does not define.
 
 Migration `0004` gives existing submitted recommendations an ID. Historical
-review rows remain visible with no recommendation binding. The synthetic
-approver credential is recorded as `local-approver`.
+review rows remain visible with no recommendation binding. Migration `0011` adds nullable `recommendation_author` to incident and review
+responses. Existing authors stay unknown. A pending unknown-author submission
+can be rejected, but cannot be approved (`409`) until an analyst resubmits it.
+Previously recorded bound approvals with unknown authors remain usable. See
+[ADR 006](docs/decisions.md#adr-006--bind-recommendations-and-decisions-to-authenticated-actors)
+for the migration and rollback limits.
 
 `POST /api/v1/incidents/{id}/start-remediation` moves an incident from
 `AWAITING_APPROVAL` to `REMEDIATING`. Use the local approver token and send the

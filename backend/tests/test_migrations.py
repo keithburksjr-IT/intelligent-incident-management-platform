@@ -92,8 +92,10 @@ def test_historical_upgrade_checks_and_rollback(migration):
     with pytest.raises(RuntimeError, match="discard corrective action history"), db.begin_nested():
         command.downgrade(config, "0007")
     assert snapshot(db) == before
-    command.upgrade(config, "head")
+    command.upgrade(config, "0010")
     assert snapshot(db) == before
+    command.upgrade(config, "head")
+    assert snapshot_without_author(db) == before
 
 
 def test_invalid_history_aborts_entire_upgrade(migration):
@@ -140,3 +142,79 @@ def test_routing_upgrade_and_downgrade_guard(migration):
         command.downgrade(config, "0009")
     assert db.scalar(text("SELECT priority FROM incident_routing")) == "P1"
     assert snapshot(db) == before
+
+
+def snapshot_without_author(db):
+    result = snapshot(db)
+    # 0011 adds one nullable column to each existing table. Preserve the
+    # exact pre-upgrade values and verify that all historical authors stay null.
+    for table in ("incidents", "audit_events"):
+        assert all(row[-1] is None for row in result[table])
+        result[table] = [tuple(row[:-1]) for row in result[table]]
+    return {key: [tuple(row) for row in rows] for key, rows in result.items()}
+
+
+def test_author_upgrade_constraints_and_downgrade(migration):
+    config, db = migration
+    command.upgrade(config, "0010")
+    db.exec_driver_sql("""
+        INSERT INTO incidents (id, title, status, created_at, assigned_team, recommendation_id,
+                               submitted_recommendation, version)
+        SELECT gen_random_uuid(), label, state, now(), 'Checkout',
+               gen_random_uuid(), '{"summary":"Legacy","runbook_excerpt":"Inspect fixture"}', 5
+        FROM (VALUES ('pending','AWAITING_APPROVAL'), ('approved','AWAITING_APPROVAL'),
+                     ('in progress','REMEDIATING'), ('closed','CLOSED')) AS examples(label,state);
+        INSERT INTO audit_events (incident_id, event_type, decision, note, recommendation_id,
+                                  recommendation_snapshot, actor)
+        SELECT id, 'triage_reviewed', 'approved', 'Historical decision', recommendation_id,
+               submitted_recommendation, 'local-approver' FROM incidents WHERE title <> 'pending';
+        INSERT INTO lifecycle_events (incident_id, from_status, to_status, assigned_team, actor)
+        SELECT id, 'INVESTIGATING', 'AWAITING_APPROVAL', assigned_team, 'local-analyst' FROM incidents;
+        INSERT INTO recovery_evidence (incident_id, recommendation_id, report_id, kind, result, details, actor)
+        SELECT id, recommendation_id, gen_random_uuid(), 'remediation_outcome', 'succeeded',
+               '{"note":"Synthetic"}', 'local-approver' FROM incidents WHERE title = 'closed';
+        INSERT INTO recovery_evidence (incident_id, recommendation_id, report_id, kind, result, details, actor)
+        SELECT id, recommendation_id, gen_random_uuid(), 'recovery_verification', 'passed',
+               '{"endpoint":"/checkout","status_codes":[200,200,200]}', 'local-analyst'
+        FROM incidents WHERE title = 'closed';
+        INSERT INTO postmortems (incident_id, verification_report_id, impact, root_cause, resolution, actor)
+        SELECT incident_id, report_id, 'Historical impact', 'Fixture', 'Restored', actor
+        FROM recovery_evidence WHERE kind = 'recovery_verification';
+        INSERT INTO incident_routing (incident_id, classification, policy_version, priority, team,
+                                      reason, actor, created_at, response_due_at, resolution_due_at)
+        SELECT id, '{}', '1.0', 'P1', assigned_team, 'Fixture', 'local-analyst', now(),
+               now() + interval '15 minutes', now() + interval '4 hours' FROM incidents;
+        INSERT INTO sla_escalations (incident_id, target, recipient, actor, created_at)
+        SELECT id, 'response', 'Incident Commander', 'local-analyst', now() FROM incidents;
+    """)
+    before = snapshot(db)
+    routing = db.exec_driver_sql("SELECT * FROM incident_routing ORDER BY incident_id").all()
+    escalations = db.exec_driver_sql("SELECT * FROM sla_escalations ORDER BY incident_id").all()
+    command.upgrade(config, "0011")
+    assert snapshot_without_author(db) == before
+    assert db.exec_driver_sql("SELECT * FROM incident_routing ORDER BY incident_id").all() == routing
+    assert db.exec_driver_sql("SELECT * FROM sla_escalations ORDER BY incident_id").all() == escalations
+    command.downgrade(config, "0010")
+    assert snapshot(db) == before
+    command.upgrade(config, "0011")
+
+    for table, constraint in (
+        ("incidents", "ck_incident_recommendation_author"),
+        ("audit_events", "ck_audit_event_recommendation_author"),
+    ):
+        for assignments in (
+            "recommendation_author = ''",
+            "recommendation_author = chr(9) || '  '",
+            "recommendation_author = 'analyst-2', recommendation_id = NULL",
+        ):
+            with pytest.raises(IntegrityError) as failure, db.begin_nested():
+                db.exec_driver_sql(f"UPDATE {table} SET {assignments}")
+            assert failure.value.orig.diag.constraint_name == constraint
+        with db.begin_nested() as savepoint:
+            db.exec_driver_sql(f"UPDATE {table} SET recommendation_author = 'analyst-2'")
+            with pytest.raises(RuntimeError, match="discard recommendation author history"), db.begin_nested():
+                command.downgrade(config, "0010")
+            assert db.scalar(text("SELECT version_num FROM alembic_version")) == "0011"
+            assert db.scalar(text(f"SELECT count(*) FROM {table} WHERE recommendation_author = 'analyst-2'")) > 0
+            savepoint.rollback()
+    assert snapshot_without_author(db) == before

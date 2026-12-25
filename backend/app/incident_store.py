@@ -62,6 +62,7 @@ def serialize(incident: Incident) -> IncidentOut:
                 else DEMO_RECOMMENDATION
             ),
             "recommendation_id": incident.recommendation_id,
+            "recommendation_author": incident.recommendation_author,
             "audit_events": incident.audit_events,
             "lifecycle_events": incident.lifecycle_events,
             "recovery_evidence": incident.recovery_evidence,
@@ -88,7 +89,7 @@ def transition_incident(
     from_status: str,
     to_status: str,
     invalid_state_detail: str,
-    actor: str = "local-analyst",
+    actor: str,
     team: str | None = None,
     recommendation: Recommendation | None = None,
 ) -> IncidentOut:
@@ -105,6 +106,7 @@ def transition_incident(
         statement = statement.values(
             submitted_recommendation=recommendation.model_dump(),
             recommendation_id=uuid4(),
+            recommendation_author=actor,
         )
     updated = db.execute(
         statement.returning(Incident.id, Incident.assigned_team)

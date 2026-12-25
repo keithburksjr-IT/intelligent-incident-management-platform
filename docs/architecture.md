@@ -17,13 +17,15 @@ flowchart LR
 ## Request boundaries
 
 Clients supply input and expected versions. [Authentication](../backend/app/auth.py)
-derives identity from the server's configured accounts. A client cannot choose
+derives the actor and role set from the server's configured accounts. Each
+local account has one role. Extra and multi-role accounts exist only in tests.
+A client cannot choose
 an actor in the request body. Tokens are local demo credentials. A person
 with both coordinator tokens can act as either account. Keep the server on
 loopback and credentials out of version control.
 
 [main.py](../backend/app/main.py) assembles the application and exposes health
-and local role lookup. The routers own the following operations.
+and local account lookup (actor and roles). The routers own the following operations.
 
 | Module | Responsibility |
 | --- | --- |
@@ -46,12 +48,16 @@ They are trusted maintenance operations outside the HTTP authorization boundary.
 1. React loads the incident and sends its ID, current version, recommendation
    ID, decision and note to `POST /api/incidents/{id}/reviews`.
 2. FastAPI checks the approver token. The handler locks the active incident
-   and verifies its version, pending state and recommendation identity.
-3. The transaction records the actor and proposal snapshot and increments
-   the version. Rejection also records the return to investigation and clears
-   the active proposal. Approval leaves the state unchanged.
+   and verifies its version, pending state, recommendation identity and that
+   there is no existing decision. It refuses self-review and approval of a
+   pending submission with an unknown historical author.
+3. The transaction records the authenticated reviewer, recommendation author
+   and proposal snapshot and increments the version. Rejection also records
+   the return to investigation and clears the active proposal, ID and author.
+   Approval leaves the state unchanged.
 4. A later GET reloads the review from PostgreSQL. Starting remediation checks
-   the approval again. The server records synthetic evidence only.
+   the bound approval again, including a nonblank reviewer independent of a
+   known author. The server records synthetic evidence only.
 
 State changes and their events share one database transaction. Conditional
 updates or a row lock plus source and version checks prevent competing writes

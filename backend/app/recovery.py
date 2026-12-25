@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .auth import require_analyst, require_approver
+from .auth import Principal, require_analyst, require_approver
 from .database import get_db
 from .incident_store import lock_incident, serialize, transition_incident
 from .models import Incident, LifecycleEvent, RecoveryEvidence
@@ -17,10 +17,10 @@ router = APIRouter()
 @router.post(
     "/api/v1/incidents/{incident_id}/start-remediation",
     response_model=IncidentOut,
-    dependencies=[Depends(require_approver)],
 )
 def start_remediation(
-    incident_id: UUID, payload: RecommendationVersion, db: Session = Depends(get_db),
+    incident_id: UUID, payload: RecommendationVersion, user: Principal = Depends(require_approver),
+    db: Session = Depends(get_db),
 ) -> IncidentOut:
     incident = lock_incident(db, incident_id, payload.expected_version)
     if incident.status != "AWAITING_APPROVAL":
@@ -28,7 +28,7 @@ def start_remediation(
     require_matching_approval(db, incident, payload.recommendation_id)
 
     return transition_incident(
-        db, incident_id, payload.expected_version, actor="local-approver",
+        db, incident_id, payload.expected_version, actor=user.actor,
         from_status="AWAITING_APPROVAL", to_status="REMEDIATING",
         invalid_state_detail="Only AWAITING_APPROVAL incidents can enter remediation",
     )
@@ -75,10 +75,10 @@ def save_recovery_report(
 @router.post(
     "/api/v1/incidents/{incident_id}/remediation-outcome",
     response_model=IncidentOut,
-    dependencies=[Depends(require_approver)],
 )
 def record_remediation_outcome(
-    incident_id: UUID, payload: RemediationOutcome, db: Session = Depends(get_db),
+    incident_id: UUID, payload: RemediationOutcome, user: Principal = Depends(require_approver),
+    db: Session = Depends(get_db),
 ) -> IncidentOut:
     incident = lock_recovery_report(db, incident_id, payload, "REMEDIATING")
     evidence = RecoveryEvidence(
@@ -87,7 +87,7 @@ def record_remediation_outcome(
         kind="remediation_outcome",
         result=payload.outcome,
         details={"note": payload.note},
-        actor="local-approver",
+        actor=user.actor,
     )
     next_state = "VERIFYING" if payload.outcome == "succeeded" else "ESCALATED"
     return save_recovery_report(db, incident, evidence, next_state)
@@ -100,10 +100,10 @@ def recovery_passed(codes: list[int]) -> bool:
 @router.post(
     "/api/v1/incidents/{incident_id}/verify-recovery",
     response_model=IncidentOut,
-    dependencies=[Depends(require_analyst)],
 )
 def verify_recovery(
-    incident_id: UUID, payload: RecoveryVerification, db: Session = Depends(get_db),
+    incident_id: UUID, payload: RecoveryVerification, user: Principal = Depends(require_analyst),
+    db: Session = Depends(get_db),
 ) -> IncidentOut:
     incident = lock_recovery_report(db, incident_id, payload, "VERIFYING")
     if not any(event.endpoint == payload.endpoint for event in incident.evidence):
@@ -122,7 +122,7 @@ def verify_recovery(
         kind="recovery_verification",
         result=result,
         details={"endpoint": payload.endpoint, "status_codes": codes},
-        actor="local-analyst",
+        actor=user.actor,
     )
     return save_recovery_report(db, incident, evidence, next_state)
 

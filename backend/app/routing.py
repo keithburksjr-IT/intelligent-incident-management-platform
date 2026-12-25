@@ -12,12 +12,12 @@ from .policy import Classification
 from .schemas import RoutingOut, SlaTarget
 
 
-def record_routing(incident: Incident, inputs: Classification) -> Routing:
+def record_routing(incident: Incident, inputs: Classification, actor: str) -> Routing:
     team, priority, reason = policy.decide(inputs)
     response, resolution = policy.TARGETS[priority]
     incident.routing = Routing(
         classification=inputs.model_dump(), policy_version=policy.VERSION, team=team,
-        priority=priority, reason=reason, actor="local-analyst", created_at=datetime.now(timezone.utc),
+        priority=priority, reason=reason, actor=actor, created_at=datetime.now(timezone.utc),
         response_due_at=incident.created_at + timedelta(minutes=response),
         resolution_due_at=incident.created_at + timedelta(minutes=resolution),
     )
@@ -49,7 +49,7 @@ def routing_view(incident: Incident, now: datetime) -> RoutingOut | None:
     )
 
 
-def check_deadlines(db: Session, incident_id: UUID | None) -> list[SlaEscalation]:
+def check_deadlines(db: Session, incident_id: UUID | None, actor: str) -> list[SlaEscalation]:
     now = datetime.now(timezone.utc)
     # Lock in stable order before loading history so concurrent sweeps and
     # lifecycle writes agree on which deadlines have already been handled.
@@ -68,7 +68,7 @@ def check_deadlines(db: Session, incident_id: UUID | None) -> list[SlaEscalation
         for name, result in (("response", view.response), ("resolution", view.resolution)):
             if result.status == "breached" and name not in existing:
                 event = SlaEscalation(
-                    target=name, actor="local-analyst", recipient="Incident Commander", created_at=now,
+                    target=name, actor=actor, recipient="Incident Commander", created_at=now,
                 )
                 incident.routing.escalations.append(event)
                 added.append(event)
