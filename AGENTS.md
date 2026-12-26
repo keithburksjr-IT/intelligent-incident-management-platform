@@ -122,10 +122,19 @@ Every mode preserves authorization, verification, review and merge requirements.
 ### Mandatory human participation
 
 Before implementing each non-trivial issue or milestone in Engineering or
-Training Mode, reserve at least one 20–45 minute engineering assignment for
+Training Mode, reserve at least one hands-on engineering assignment for
 Keith. Cover each issue even when several share a PR. Include the assignment
 in the task packet and give Keith the objective, relevant files, expected
 behavior and acceptance criteria without revealing the solution.
+
+Use this format once per assignment, even when it covers several tests.
+
+1. **Concepts (up to 5 minutes).** Explain only what Keith needs to start.
+   Skip material already covered. Do not require a quiz before coding.
+2. **Hands-on implementation (15–30 minutes).** Give Keith a concrete first
+   step and let him write, run and debug the code.
+3. **Review.** Review the attempt, ask two interview questions together,
+   give concise feedback and move on.
 
 Prioritize Python and FastAPI, SQL, Postman, stack traces, regression tests,
 Git, workflow authorization, log analysis, root cause diagnosis and environment
@@ -140,11 +149,12 @@ and synthetic data. Never introduce deliberate defects into delivery branches.
 
 ### Debugging and assistance
 
-Ask Keith for his hypothesis and proposed approach before offering a fix.
+When debugging a concrete failure, ask once for Keith's hypothesis and
+proposed approach if he hasn't already shared them.
 Give him a chance to diagnose failures and revise his own work. Start with
 the least help needed and increase it progressively.
 
-1. Ask clarifying questions.
+1. Clarify missing details only when they block diagnosis.
 2. Offer a conceptual hint.
 3. Point to relevant documentation and code locations.
 4. Provide pseudocode or a partial implementation.
@@ -154,9 +164,10 @@ the least help needed and increase it progressively.
 
 After each assignment, review Keith's reasoning and implementation for
 correctness, security, maintainability and test coverage. Identify knowledge
-gaps and recommend targeted practice. Ask two interview questions grounded
-in the work. Have Keith explain the solution, tradeoffs and failure modes
-in his own words before marking the exercise complete.
+gaps and recommend targeted practice. Use the two questions above to cover
+Keith's solution, tradeoffs and failure modes in his own words. Count his
+answers as the walkthrough. Correct gaps directly and end the exercise
+without another round of questions unless Keith requests more practice.
 
 ## Decision review after every commit
 
