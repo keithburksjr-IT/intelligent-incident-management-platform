@@ -1,7 +1,3 @@
-# Intelligent Incident Management — First Slice
-
-A local workflow for synthetic HTTP 500 incidents. An analyst assigns the incident, starts investigation, and submits a recommendation. An approver reviews the submitted recommendation and records a decision in PostgreSQL.
-
 # Intelligent Incident Management
 
 A local FastAPI and PostgreSQL demo for synthetic HTTP 5xx incidents. Classify
@@ -123,7 +119,7 @@ API docs are at <http://localhost:8000/docs>. To stop the database, run `docker 
 
 ## Classification, routing and SLAs
 
-Run `alembic -c backend/alembic.ini upgrade head` (currently revision `0011`)
+Run `alembic -c backend/alembic.ini upgrade head`
 and refresh the
 [manual Postman workbench](postman/incident-management-manual.postman_collection.json).
 Use the same [local accounts](#local-access). See the
@@ -320,7 +316,7 @@ fresh `report_id` UUID with each report. The API verifies the exact approved
 recommendation and saves the report, version increment, and any lifecycle
 transition in one transaction. For an inconclusive check, use the returned
 version and a fresh report ID to submit more evidence. A reused report ID is a
-conflict. `ESCALATED` calls for human review. This slice records synthetic
+conflict. `ESCALATED` calls for human review. This demo records synthetic
 observations and leaves execution, automated retry or rollback, and
 notifications for later work.
 
@@ -487,7 +483,7 @@ into that collection's `edit_incident_id` and `edit_version` variables. Set
 For an automated check, run the smoke-test collection as follows.
 
 1. Start local PostgreSQL, apply migrations with
-   `alembic -c backend/alembic.ini upgrade head` (currently revision `0011`),
+   `alembic -c backend/alembic.ini upgrade head`,
    then start FastAPI. Use an isolated test database if you want to keep
    the synthetic incidents out of your demo history. The collection creates one
    incident per run, so it works against an empty migrated database without seeding.
