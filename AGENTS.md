@@ -158,6 +158,21 @@ gaps and recommend targeted practice. Ask two interview questions grounded
 in the work. Have Keith explain the solution, tradeoffs and failure modes
 in his own words before marking the exercise complete.
 
+## Decision review after every commit
+
+In every working mode, give Keith a brief review immediately after each
+commit, before moving to the next one. Include the short SHA and summary.
+
+- Explain each architectural decision in plain language, the problem it
+  solves and why the chosen approach fits. Distinguish new choices from
+  requirements or decisions Keith already approved.
+- Describe meaningful alternatives, tradeoffs, risks and what would need
+  to change to take a different approach.
+- If the commit makes no architectural changes, say so and briefly explain
+  its purpose. Do not invent alternatives to fill the format.
+- Ask Keith directly whether he wants to challenge or change any decision.
+  Evaluate feedback against the requirements, code and tests.
+
 ## Branch ownership
 
 - One active builder per branch.
