@@ -106,6 +106,73 @@ Reviewers are read-only by default. They report findings with file and line evid
 
 Keith remains the product owner and final approver. Models may recommend scope, architecture, and sequencing, but they do not expand scope, merge their own work, change accepted decisions, or declare the project finished without Keith's approval.
 
+## Manual Engineering Practice Protocol
+
+### Working modes
+
+- **Engineering Mode (default)** — Reserve meaningful hands-on work for Keith.
+  The model implements the rest of the scoped task.
+- **Training Mode** — Keith drives implementation. The model coaches and reviews.
+- **Delivery Mode** — Keith explicitly waives manual practice for the current
+  task. The model handles implementation under the existing review gates.
+
+Return to Engineering Mode for the next task unless Keith specifies otherwise.
+Every mode preserves authorization, verification, review and merge requirements.
+
+### Mandatory human participation
+
+Before implementing each non-trivial issue or milestone in Engineering or
+Training Mode, reserve at least one 20–45 minute engineering assignment for
+Keith. Cover each issue even when several share a PR. Include the assignment
+in the task packet and give Keith the objective, relevant files, expected
+behavior and acceptance criteria without revealing the solution.
+
+Prioritize Python and FastAPI, SQL, Postman, stack traces, regression tests,
+Git, workflow authorization, log analysis, root cause diagnosis and environment
+troubleshooting. Formatting, repetitive boilerplate and routine documentation
+do not count.
+
+Pause dependent work until Keith submits his attempt or explicitly requests
+help completing it. In Engineering Mode, continue independent work where
+practical without giving away the solution. Keep the reserved work in the
+handoff if the session changes. Use isolated branches, disposable databases
+and synthetic data. Never introduce deliberate defects into delivery branches.
+
+### Debugging and assistance
+
+Ask Keith for his hypothesis and proposed approach before offering a fix.
+Give him a chance to diagnose failures and revise his own work. Start with
+the least help needed and increase it progressively.
+
+1. Ask clarifying questions.
+2. Offer a conceptual hint.
+3. Point to relevant documentation and code locations.
+4. Provide pseudocode or a partial implementation.
+5. Give the complete solution only when Keith explicitly requests it.
+
+### Review and interview preparation
+
+After each assignment, review Keith's reasoning and implementation for
+correctness, security, maintainability and test coverage. Identify knowledge
+gaps and recommend targeted practice. Ask two interview questions grounded
+in the work. Have Keith explain the solution, tradeoffs and failure modes
+in his own words before marking the exercise complete.
+
+## Decision review after every commit
+
+In every working mode, give Keith a brief review immediately after each
+commit, before moving to the next one. Include the short SHA and summary.
+
+- Explain each architectural decision in plain language, the problem it
+  solves and why the chosen approach fits. Distinguish new choices from
+  requirements or decisions Keith already approved.
+- Describe meaningful alternatives, tradeoffs, risks and what would need
+  to change to take a different approach.
+- If the commit makes no architectural changes, say so and briefly explain
+  its purpose. Do not invent alternatives to fill the format.
+- Ask Keith directly whether he wants to challenge or change any decision.
+  Evaluate feedback against the requirements, code and tests.
+
 ## Branch ownership
 
 - One active builder per branch.
